@@ -1,47 +1,55 @@
-import React, {useState, useEffect, useMemo} from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { db } from './firebaseconfig.js';
-import {collection,addDoc,query,where,getDocs,serverTimestamp} from 'firebase/firestore';
+import {
+  collection,
+  addDoc,
+  doc,
+  getDoc,
+  setDoc,
+  query,
+  where,
+  getDocs,
+  serverTimestamp
+} from 'firebase/firestore';
 import './style.css';
 import heroWallpaper from './background.png';
 
 // ============================================================================
 // 1. LIVE CONFIGURATION
 // ============================================================================
-const CONFIG = 
-{
+const CONFIG = {
   businessName: "Let's Develop",
   whatsappNumber: '917765895851',
-  localWallpaperPath: '/background.png', // Keep background.png inside /public
+  replyToEmail: 'shantanu001111@gmail.com',
 
   // Payment Receiving Settings
   merchantUpiId: 'ss900099@oksbi',
   merchantPayeeName: 'Lets Develop',
   razorpayKeyId: '', // <-- PASTE 'rzp_live_XXXXXXXXXXXX' when Razorpay KYC is active
 
-  // Backend / Auth API Settings
-  apiBaseUrl: ''
+  // EmailJS Settings (for 6-Digit Email OTP)
+  // Paste your IDs from https://dashboard.emailjs.com/
+  emailjsServiceId: '',  // e.g., 'service_xxxxxxx'
+  emailjsTemplateId: '', // e.g., 'template_xxxxxxx'
+  emailjsPublicKey: ''   // e.g., 'xxxxxxxxxxxxxxx'
 };
 
-const SERVICES = 
-{
-  web: 
-  {
+const SERVICES = {
+  web: {
     name: 'Website Development',
     price: 9999,
     deliveryDays: 3,
     turnaround: '3 Days Delivery + 2 Updates/Week (1 Year)',
     notesPlaceholder: 'Pages/features needed, reference websites, color preferences, etc.'
   },
-  floorplan: 
-  {
+  floorplan: {
     name: 'Architectural Floor Plan Design',
     ratePerSqft: 10,
     deliveryDays: 3,
     turnaround: '3 Days Delivery',
     notesPlaceholder: 'Vastu preferences, room count (e.g., 3BHK), parking, setbacks, etc.'
   },
-  both: 
-  {
+  both: {
     name: 'Website Development + Architectural Floor Plan',
     price: 9999,
     ratePerSqft: 10,
@@ -56,8 +64,7 @@ const ordersCollection = collection(db, 'orders');
 // ============================================================================
 // HELPERS
 // ============================================================================
-function getTomorrowDate() 
-{
+function getTomorrowDate() {
   const d = new Date();
   d.setDate(d.getDate() + 1);
   return d.toISOString().split('T')[0];
@@ -73,41 +80,46 @@ function formatINR(amount) {
   return '₹' + Number(amount).toLocaleString('en-IN');
 }
 
-function normalizeContact(value) {
-  const trimmed = (value || '').trim();
-  if (trimmed.includes('@')) return trimmed.toLowerCase();
-  return trimmed.replace(/^\+91/, '').replace(/\s+/g, '');
+function normalizePhone(value) {
+  return (value || '').trim().replace(/^\+91/, '').replace(/\D/g, '');
 }
 
 function isValidIndianMobile(value) {
-  const cleaned = (value || '').replace(/^\+91/, '').replace(/\s+/g, '');
-  return /^[6-9]\d{9}$/.test(cleaned);
+  return /^[6-9]\d{9}$/.test(normalizePhone(value));
 }
 
 function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((value || '').trim());
 }
 
-function isValidIndianMobileOrEmail(value) {
-  return isValidIndianMobile(value) || isValidEmail(value);
+function maskEmail(email) {
+  if (!email || !email.includes('@')) return '';
+  const [local, domain] = email.trim().split('@');
+  if (local.length <= 2) {
+    return `${local[0]}*@${domain}`;
+  }
+  if (local.length <= 4) {
+    return `${local[0]}${'*'.repeat(local.length - 2)}${local[local.length - 1]}@${domain}`;
+  }
+  const stars = '*'.repeat(Math.min(local.length - 4, 6));
+  return `${local.slice(0, 2)}${stars}${local.slice(-2)}@${domain}`;
+}
+
+function generateSixDigitOtp() {
+  return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
 // ============================================================================
 // MAIN COMPONENT
 // ============================================================================
 export default function App() {
-  // Hero background state (uses /background.png with gradient fallback)
-  const [heroBg, setHeroBg] = useState(
-    'radial-gradient(circle at 20% 25%, #1e3a8a 0%, #091122 65%)'
-  );
-
   // Mobile menu & modal visibility
   const [navOpen, setNavOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [ordersModalOpen, setOrdersModalOpen] = useState(false);
 
-  // Auth state
+  // Auth state (Steps: 'phone' | 'register' | 'otp')
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('ld_user') || 'null');
@@ -115,13 +127,15 @@ export default function App() {
       return null;
     }
   });
-  const [authStep, setAuthStep] = useState(1); // 1 | 2
+  const [authStep, setAuthStep] = useState('phone');
+  const [authPhone, setAuthPhone] = useState('');
   const [authName, setAuthName] = useState('');
-  const [authIdentifier, setAuthIdentifier] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
   const [pendingAuthUser, setPendingAuthUser] = useState(null);
+  const [generatedOtp, setGeneratedOtp] = useState(null); // { code, expiresAt }
   const [otpInput, setOtpInput] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
-  const [otpNoticeMode, setOtpNoticeMode] = useState('preview');
+  const [otpMode, setOtpMode] = useState('live'); // 'live' | 'preview'
 
   // Booking form state
   const [serviceCategory, setServiceCategory] = useState('web');
@@ -146,33 +160,17 @@ export default function App() {
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
 
-  //Title
-  useEffect(()=>
-  {
-    document.title="Let's Develop"
-  },[])
-
-
-  // --------------------------------------------------------------------------
-  // Load Hero Wallpaper
-  // --------------------------------------------------------------------------
+  // Browser tab title
   useEffect(() => {
-    const img = new Image();
-    img.onload = () => setHeroBg(`url('${CONFIG.localWallpaperPath}')`);
-    img.onerror = () =>
-      setHeroBg('radial-gradient(circle at 20% 25%, #1e3a8a 0%, #091122 65%)');
-    img.src = CONFIG.localWallpaperPath;
+    document.title = "Let's Develop";
   }, []);
 
   // Sync user details into booking form on login
   useEffect(() => {
     if (currentUser) {
       setClientName(currentUser.name || '');
-      if (currentUser.contact?.includes('@')) {
-        setClientEmail(currentUser.contact);
-      } else if (currentUser.contact) {
-        setClientPhone(currentUser.contact);
-      }
+      if (currentUser.phone) setClientPhone(currentUser.phone);
+      if (currentUser.email) setClientEmail(currentUser.email);
     }
   }, [currentUser]);
 
@@ -241,81 +239,223 @@ export default function App() {
   };
 
   // --------------------------------------------------------------------------
-  // Authentication Handlers
+  // Email OTP Sending Helper (via EmailJS REST API)
   // --------------------------------------------------------------------------
-  const handleSendOtp = async e => {
-    e.preventDefault();
-    const name = authName.trim();
-    const contact = normalizeContact(authIdentifier);
+  const dispatchEmailOtp = async userObj => {
+    const isEmailJsConfigured =
+      CONFIG.emailjsServiceId && CONFIG.emailjsTemplateId && CONFIG.emailjsPublicKey;
 
-    if (!name || !isValidIndianMobileOrEmail(contact)) {
-      alert('Please enter your full name and a valid 10-digit Indian mobile number or email address.');
+    if (!isEmailJsConfigured) {
+      // Preview fallback until you paste your 3 EmailJS keys in CONFIG
+      setGeneratedOtp({
+        code: '123456',
+        expiresAt: Date.now() + 5 * 60 * 1000
+      });
+      setOtpMode('preview');
+      return;
+    }
+
+    const otpCode = generateSixDigitOtp();
+    const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        service_id: CONFIG.emailjsServiceId,
+        template_id: CONFIG.emailjsTemplateId,
+        user_id: CONFIG.emailjsPublicKey,
+        template_params: {
+          to_email: userObj.email,
+          to_name: userObj.name || 'Customer',
+          otp_code: otpCode,
+          reply_to: CONFIG.replyToEmail
+        }
+      })
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(errText || 'Failed to send OTP email');
+    }
+
+    setGeneratedOtp({
+      code: otpCode,
+      expiresAt: Date.now() + 5 * 60 * 1000
+    });
+    setOtpMode('live');
+  };
+
+  // --------------------------------------------------------------------------
+  // Authentication Handlers (Phone Lookup -> Masked Email -> OTP Login)
+  // --------------------------------------------------------------------------
+  const resetAuthFlow = () => {
+    setAuthStep('phone');
+    setAuthName('');
+    setAuthEmail('');
+    setPendingAuthUser(null);
+    setGeneratedOtp(null);
+    setOtpInput('');
+  };
+
+  // Step 1: Look up phone number in Firestore (`users` collection, fallback `orders`)
+  const handlePhoneLookup = async e => {
+    e.preventDefault();
+    const cleanPhone = normalizePhone(authPhone);
+
+    if (!isValidIndianMobile(cleanPhone)) {
+      alert('Please enter a valid 10-digit Indian mobile number.');
       return;
     }
 
     setAuthLoading(true);
     try {
-      if (CONFIG.apiBaseUrl) {
-        const res = await fetch(`${CONFIG.apiBaseUrl}/api/auth/send-otp`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, contact })
-        });
-        if (!res.ok) throw new Error('Failed to send OTP');
-        setOtpNoticeMode('live');
-      } else {
-        setOtpNoticeMode('preview');
+      let existingUser = null;
+
+      // 1) Check dedicated `users` collection
+      const userSnap = await getDoc(doc(db, 'users', cleanPhone));
+      if (userSnap.exists()) {
+        const data = userSnap.data();
+        if (data.email) {
+          existingUser = {
+            name: data.name || 'Customer',
+            phone: cleanPhone,
+            email: data.email.toLowerCase(),
+            isNew: false
+          };
+        }
       }
 
-      setPendingAuthUser({ name, contact });
-      setAuthStep(2);
-    } catch {
-      alert('Unable to send verification code. Please try again or contact us on WhatsApp.');
+      // 2) Fallback: check previous `orders` in case they booked before
+      if (!existingUser) {
+        const orderQuery = query(ordersCollection, where('phone', '==', cleanPhone));
+        const orderSnap = await getDocs(orderQuery);
+        if (!orderSnap.empty) {
+          const pastOrder = orderSnap.docs[0].data();
+          if (pastOrder.email) {
+            existingUser = {
+              name: pastOrder.name || 'Customer',
+              phone: cleanPhone,
+              email: pastOrder.email.toLowerCase(),
+              isNew: true // save into `users` collection once verified
+            };
+          }
+        }
+      }
+
+      if (existingUser) {
+        await dispatchEmailOtp(existingUser);
+        setPendingAuthUser(existingUser);
+        setOtpInput('');
+        setAuthStep('otp');
+      } else {
+        // Phone not found in DB -> ask for name & email to register
+        setAuthPhone(cleanPhone);
+        setAuthStep('register');
+      }
+    } catch (err) {
+      console.error('Phone lookup / OTP send error:', err);
+      alert('Could not send OTP right now. Please check your internet or EmailJS configuration.');
     } finally {
       setAuthLoading(false);
     }
   };
 
-  const handleVerifyOtp = async e => {
+  // Step 2 (New Users Only): Collect Name + Email and send OTP
+  const handleRegisterAndSendOtp = async e => {
     e.preventDefault();
-    const otp = otpInput.trim();
-    if (!otp || !pendingAuthUser) return;
+    const cleanPhone = normalizePhone(authPhone);
+    const cleanName = authName.trim();
+    const cleanEmail = authEmail.trim().toLowerCase();
+
+    if (!cleanName) {
+      alert('Please enter your full name.');
+      return;
+    }
+    if (!isValidEmail(cleanEmail)) {
+      alert('Please enter a valid email address.');
+      return;
+    }
 
     setAuthLoading(true);
     try {
-      let loggedUser = null;
-      if (CONFIG.apiBaseUrl) {
-        const res = await fetch(`${CONFIG.apiBaseUrl}/api/auth/verify-otp`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+      const newUser = {
+        name: cleanName,
+        phone: cleanPhone,
+        email: cleanEmail,
+        isNew: true
+      };
+      await dispatchEmailOtp(newUser);
+      setPendingAuthUser(newUser);
+      setOtpInput('');
+      setAuthStep('otp');
+    } catch (err) {
+      console.error('Register OTP send error:', err);
+      alert('Unable to send OTP email. Please double-check your email address and try again.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // Step 3: Verify 6-Digit Email OTP & Complete Login
+  const handleVerifyOtp = async e => {
+    e.preventDefault();
+    const entered = otpInput.trim();
+    if (!entered || !pendingAuthUser || !generatedOtp) return;
+
+    if (Date.now() > generatedOtp.expiresAt) {
+      alert('This OTP has expired. Please click "Resend OTP" to get a fresh code.');
+      return;
+    }
+
+    if (entered !== generatedOtp.code) {
+      alert('Incorrect OTP. Please check your email inbox (and Spam folder) and try again.');
+      return;
+    }
+
+    setAuthLoading(true);
+    try {
+      // Save or update verified user record in Firestore `users` collection
+      if (pendingAuthUser.isNew) {
+        await setDoc(
+          doc(db, 'users', pendingAuthUser.phone),
+          {
             name: pendingAuthUser.name,
-            contact: pendingAuthUser.contact,
-            otp
-          })
-        });
-        if (!res.ok) throw new Error('Invalid OTP');
-        const data = await res.json();
-        loggedUser = {
-          name: pendingAuthUser.name,
-          contact: pendingAuthUser.contact,
-          token: data.token || null
-        };
-      } else {
-        if (otp !== '1234') {
-          alert('Invalid code. Enter 1234 in preview mode.');
-          return;
-        }
-        loggedUser = pendingAuthUser;
+            phone: pendingAuthUser.phone,
+            email: pendingAuthUser.email,
+            createdAt: serverTimestamp()
+          },
+          { merge: true }
+        );
       }
+
+      const loggedUser = {
+        name: pendingAuthUser.name,
+        phone: pendingAuthUser.phone,
+        email: pendingAuthUser.email,
+        contact: pendingAuthUser.phone
+      };
 
       localStorage.setItem('ld_user', JSON.stringify(loggedUser));
       setCurrentUser(loggedUser);
-      setOtpInput('');
-      setAuthStep(1);
+      resetAuthFlow();
+      setAuthPhone('');
       setAuthModalOpen(false);
-    } catch {
-      alert('Invalid or expired verification code. Please try again.');
+    } catch (err) {
+      console.error('Failed to finalize login:', err);
+      alert('Verified, but failed to save profile in database. Check your Firestore rules.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!pendingAuthUser) return;
+    setAuthLoading(true);
+    try {
+      await dispatchEmailOtp(pendingAuthUser);
+      alert(`A new 6-digit OTP has been sent to ${maskEmail(pendingAuthUser.email)}.`);
+    } catch (err) {
+      console.error('Resend OTP error:', err);
+      alert('Failed to resend OTP. Please try again.');
     } finally {
       setAuthLoading(false);
     }
@@ -325,7 +465,8 @@ export default function App() {
     localStorage.removeItem('ld_user');
     setCurrentUser(null);
     setOrders([]);
-    setAuthStep(1);
+    resetAuthFlow();
+    setAuthPhone('');
     setAuthModalOpen(false);
   };
 
@@ -339,21 +480,20 @@ export default function App() {
     }
 
     setLoadingOrders(true);
-    const userKey = normalizeContact(userObj.contact);
+    const userPhone = normalizePhone(userObj.phone || userObj.contact);
 
     try {
-      const q = query(ordersCollection, where('userKey', '==', userKey));
+      const q = query(ordersCollection, where('phone', '==', userPhone));
       const snapshot = await getDocs(q);
       const fetched = snapshot.docs
-        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
 
       setOrders(fetched);
     } catch (err) {
       console.error('Failed to fetch orders from Firebase:', err);
-      // Fallback to local cache
       const cached = JSON.parse(localStorage.getItem('ld_orders') || '[]').filter(
-        o => o.userKey === userKey
+        o => normalizePhone(o.phone) === userPhone
       );
       setOrders(cached);
     } finally {
@@ -374,7 +514,7 @@ export default function App() {
     e.preventDefault();
 
     if (!currentUser) {
-      alert('Please log in with your mobile number or email first to complete your booking.');
+      alert('Please log in with your mobile number first to complete your booking.');
       setAuthModalOpen(true);
       return;
     }
@@ -395,26 +535,24 @@ export default function App() {
       pricing.service.deliveryDays
     );
 
-    const webDetails = showWeb
-      ? `${websiteType} — ${websiteScope.trim()}`
-      : null;
+    const webDetails = showWeb ? `${websiteType} — ${websiteScope.trim()}` : null;
 
     const floorPlanDetails = showFloorPlan
       ? `${buildingType} (${pricing.area.toLocaleString('en-IN')} sq.ft) — ${floorPlanScope.trim()}`
       : null;
 
+    const cleanPhone = normalizePhone(clientPhone);
+
     const bookingPayload = {
-      // Required Firestore fields
       orderNumber,
       name: clientName.trim(),
-      phone: normalizeContact(clientPhone),
+      phone: cleanPhone,
       email: clientEmail.trim().toLowerCase(),
       orderDate: new Date().toISOString().split('T')[0],
       expectedDeliveryDate,
       price: pricing.total,
 
-      // Additional details & user lookup key
-      userKey: normalizeContact(currentUser.contact),
+      userKey: normalizePhone(currentUser.phone || currentUser.contact),
       startDate,
       category: pricing.category,
       serviceName: pricing.service.name,
@@ -459,23 +597,19 @@ export default function App() {
       setSavingOrder(false);
     }
 
-    // Local backup
     const existingOrders = JSON.parse(localStorage.getItem('ld_orders') || '[]');
     existingOrders.unshift(completedOrder);
     localStorage.setItem('ld_orders', JSON.stringify(existingOrders));
 
-    // Reset booking form fields
     setPaymentModalOpen(false);
     setWebsiteScope('');
     setFloorPlanScope('');
     setProjectNotes('');
     setStartDate(getTomorrowDate());
 
-    // Show updated orders modal
     setOrdersModalOpen(true);
     await fetchUserOrders();
 
-    // Optional WhatsApp receipt
     const waLines = [
       `Hello Let's Develop! New Paid Booking:`,
       `Order Number: ${completedOrder.orderNumber}`,
@@ -569,9 +703,9 @@ export default function App() {
   return (
     <>
       {/* Navigation */}
-      <header className="navbar">
+      <header id="top" className="navbar">
         <div className="container nav-container">
-          <a href="#" className="brand">
+          <a href="#top" className="brand">
             <span className="brand-icon">&lt;/&gt;</span>
             <span className="brand-text">
               Let’s <span>Develop</span>
@@ -610,12 +744,15 @@ export default function App() {
       </header>
 
       {/* Hero Section */}
-      <section className="hero" style={{
-        backgroundImage: `url(${heroWallpaper})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat'
-      }}>
+      <section
+        className="hero"
+        style={{
+          backgroundImage: `url(${heroWallpaper})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat'
+        }}
+      >
         <div className="hero-overlay" />
         <div className="container hero-grid">
           <div className="hero-content">
@@ -818,8 +955,8 @@ export default function App() {
               {!currentUser && (
                 <div className="login-banner">
                   <span>
-                    You are browsing as a guest. Please log in with your mobile number or email to
-                    place &amp; track your order.
+                    You are browsing as a guest. Please log in with your mobile number to place
+                    &amp; track your order.
                   </span>
                   <button
                     type="button"
@@ -955,7 +1092,7 @@ export default function App() {
                 </>
               )}
 
-              {/* Client Details: Name, Phone, Email */}
+              {/* Client Details */}
               <div className="form-row">
                 <div className="form-group">
                   <label htmlFor="clientName">Your Full Name *</label>
@@ -1051,7 +1188,7 @@ export default function App() {
               <div className="info-card">
                 <h4>Order Process</h4>
                 <ol className="steps-list">
-                  <li><strong>Login:</strong> Sign in with your mobile number or email.</li>
+                  <li><strong>Login:</strong> Enter your phone number &amp; verify via Email OTP.</li>
                   <li><strong>Select Option:</strong> Choose Website, Floor Plan, or Both.</li>
                   <li><strong>Pay Online:</strong> Complete payment via Direct UPI or Razorpay.</li>
                   <li><strong>Fast Delivery:</strong> Website in 3 days; Floor Plan in 3 days.</li>
@@ -1137,7 +1274,7 @@ export default function App() {
       <footer id="contact" className="footer">
         <div className="container footer-grid">
           <div>
-            <a href="#" className="brand footer-brand">
+            <a href="#top" className="brand footer-brand">
               <span className="brand-icon">&lt;/&gt;</span>
               <span className="brand-text">
                 Let’s <span>Develop</span>
@@ -1199,7 +1336,7 @@ export default function App() {
         WhatsApp
       </a>
 
-      {/* Customer Login / OTP Modal */}
+      {/* Customer Login / Email OTP Modal */}
       {authModalOpen && (
         <div
           className="modal-backdrop"
@@ -1217,21 +1354,50 @@ export default function App() {
             </button>
             <h3>Customer Login</h3>
             <p className="modal-sub">
-              Sign in with your 10-digit Indian mobile number or email to book orders and view
-              invoices.
+              Enter your 10-digit mobile number to receive a 6-digit OTP on your registered email.
             </p>
 
             {currentUser ? (
               <div>
                 <p className="logged-in-msg">
-                  Signed in as <strong>{currentUser.name} ({currentUser.contact})</strong>
+                  Signed in as <strong>{currentUser.name}</strong>
+                  <br />
+                  <small>
+                    {currentUser.phone} &bull; {currentUser.email}
+                  </small>
                 </p>
                 <button type="button" className="btn btn-outline btn-full" onClick={handleLogout}>
                   Logout
                 </button>
               </div>
-            ) : authStep === 1 ? (
-              <form onSubmit={handleSendOtp}>
+            ) : authStep === 'phone' ? (
+              <form onSubmit={handlePhoneLookup}>
+                <div className="form-group">
+                  <label htmlFor="authPhone">10-Digit Mobile Number *</label>
+                  <input
+                    type="tel"
+                    id="authPhone"
+                    maxLength={13}
+                    placeholder="e.g., 9876543210"
+                    value={authPhone}
+                    onChange={e => setAuthPhone(e.target.value)}
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-full"
+                  disabled={authLoading}
+                >
+                  {authLoading ? 'Checking & Sending OTP...' : 'Continue'}
+                </button>
+              </form>
+            ) : authStep === 'register' ? (
+              <form onSubmit={handleRegisterAndSendOtp}>
+                <div className="otp-notice">
+                  Mobile number <strong>+91 {authPhone}</strong> is not registered yet. Enter your
+                  name and email to receive your login OTP.
+                </div>
                 <div className="form-group">
                   <label htmlFor="authName">Full Name *</label>
                   <input
@@ -1244,13 +1410,13 @@ export default function App() {
                   />
                 </div>
                 <div className="form-group">
-                  <label htmlFor="authIdentifier">Mobile Number or Email *</label>
+                  <label htmlFor="authEmail">Email Address (for OTP) *</label>
                   <input
-                    type="text"
-                    id="authIdentifier"
-                    placeholder="10-digit mobile number or email"
-                    value={authIdentifier}
-                    onChange={e => setAuthIdentifier(e.target.value)}
+                    type="email"
+                    id="authEmail"
+                    placeholder="e.g., name@gmail.com"
+                    value={authEmail}
+                    onChange={e => setAuthEmail(e.target.value)}
                     required
                   />
                 </div>
@@ -1259,34 +1425,40 @@ export default function App() {
                   className="btn btn-primary btn-full"
                   disabled={authLoading}
                 >
-                  {authLoading ? 'Sending...' : 'Send Verification Code'}
+                  {authLoading ? 'Sending OTP...' : 'Send 6-Digit OTP to Email'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-full"
+                  style={{ marginTop: 8 }}
+                  onClick={resetAuthFlow}
+                >
+                  Change Mobile Number
                 </button>
               </form>
             ) : (
               <form onSubmit={handleVerifyOtp}>
                 <div className="otp-notice">
-                  {otpNoticeMode === 'live' ? (
+                  A 6-digit OTP has been sent to your registered email:{' '}
+                  <strong>{maskEmail(pendingAuthUser?.email)}</strong>
+                  {otpMode === 'preview' && (
                     <>
-                      A 6-digit verification code has been sent to{' '}
-                      <strong>{pendingAuthUser?.contact}</strong>.
-                    </>
-                  ) : (
-                    <>
-                      Verification code sent to <strong>{pendingAuthUser?.contact}</strong>.
                       <br />
-                      <small>(Preview Mode: Enter <strong>1234</strong>)</small>
+                      <small>
+                        (EmailJS keys not added yet — Preview OTP: <strong>123456</strong>)
+                      </small>
                     </>
                   )}
                 </div>
                 <div className="form-group">
-                  <label htmlFor="otpInput">Enter Verification Code *</label>
+                  <label htmlFor="otpInput">Enter 6-Digit Email OTP *</label>
                   <input
                     type="text"
                     id="otpInput"
                     maxLength={6}
-                    placeholder="Enter OTP"
+                    placeholder="Enter 6-digit OTP"
                     value={otpInput}
-                    onChange={e => setOtpInput(e.target.value)}
+                    onChange={e => setOtpInput(e.target.value.replace(/\D/g, ''))}
                     required
                   />
                 </div>
@@ -1301,9 +1473,18 @@ export default function App() {
                   type="button"
                   className="btn btn-outline btn-full"
                   style={{ marginTop: 8 }}
-                  onClick={() => setAuthStep(1)}
+                  disabled={authLoading}
+                  onClick={handleResendOtp}
                 >
-                  Change Number / Email
+                  Resend OTP
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-full"
+                  style={{ marginTop: 8 }}
+                  onClick={resetAuthFlow}
+                >
+                  Use Different Mobile Number
                 </button>
               </form>
             )}
@@ -1454,7 +1635,7 @@ export default function App() {
             <div className="orders-list">
               {!currentUser ? (
                 <p style={{ color: '#475569' }}>
-                  Please log in with your mobile number or email to view your orders.
+                  Please log in with your mobile number to view your orders.
                 </p>
               ) : loadingOrders ? (
                 <p style={{ color: '#475569' }}>Loading your orders...</p>
@@ -1502,10 +1683,3 @@ export default function App() {
     </>
   );
 }
-
-/** After updating code run this to update
- * 
-git add .
-git commit -m "Update booking form or styles"
-git push
- */
