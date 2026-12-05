@@ -1,5 +1,15 @@
 {
   "projects": {
     "default": "lets-develop-1913f"
-  }
+  },
+  "targets": {
+    "lets-develop-1913f": {
+      "hosting": {
+        "main": [
+          "letsdeveloptogether"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }
