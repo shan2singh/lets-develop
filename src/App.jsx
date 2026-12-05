@@ -146,6 +146,13 @@ export default function App() {
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
 
+  //Title
+  useEffect(()=>
+  {
+    document.title="Let's Develop"
+  },[])
+
+
   // --------------------------------------------------------------------------
   // Load Hero Wallpaper
   // --------------------------------------------------------------------------
@@ -1495,3 +1502,10 @@ export default function App() {
     </>
   );
 }
+
+/** After updating code run this to update
+ * 
+git add .
+git commit -m "Update booking form or styles"
+git push
+ */
