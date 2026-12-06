@@ -6,6 +6,7 @@ import {
   doc,
   getDoc,
   setDoc,
+  updateDoc,
   query,
   where,
   getDocs,
@@ -37,24 +38,24 @@ const CONFIG = {
 const SERVICES = {
   web: {
     name: 'Website Development',
-    price: 9999,
-    deliveryDays: 3,
-    turnaround: '3 Days Delivery + 2 Updates/Week (1 Year)',
+    price: 39999,
+    deliveryDays: 7,
+    turnaround: '7 Days Delivery + 2 Updates/Week (1 Year)',
     notesPlaceholder: 'Pages/features needed, reference websites, color preferences, etc.'
   },
   floorplan: {
     name: 'Architectural Floor Plan Design',
     ratePerSqft: 10,
-    deliveryDays: 3,
-    turnaround: '3 Days Delivery',
+    deliveryDays: 7,
+    turnaround: '7 Days Delivery',
     notesPlaceholder: 'Vastu preferences, room count (e.g., 3BHK), parking, setbacks, etc.'
   },
   both: {
     name: 'Website Development + Architectural Floor Plan',
-    price: 9999,
+    price: 39999,
     ratePerSqft: 10,
-    deliveryDays: 3,
-    turnaround: '3 Days Delivery (Website + Floor Plan) + 2 Updates/Wk (1 Yr)',
+    deliveryDays: 7,
+    turnaround: '7 Days Delivery (Website + Floor Plan) + 2 Updates/Wk (1 Yr)',
     notesPlaceholder: 'Website pages/features AND floor plan room count, Vastu preferences, etc.'
   }
 };
@@ -70,14 +71,14 @@ function getTomorrowDate() {
   return d.toISOString().split('T')[0];
 }
 
-function getExpectedDeliveryDate(startDateStr, daysToAdd = 3) {
+function getExpectedDeliveryDate(startDateStr, daysToAdd = 7) {
   const d = startDateStr ? new Date(startDateStr) : new Date();
   d.setDate(d.getDate() + daysToAdd);
   return d.toISOString().split('T')[0];
 }
 
 function formatINR(amount) {
-  return '₹' + Number(amount).toLocaleString('en-IN');
+  return '₹' + Number(amount || 0).toLocaleString('en-IN');
 }
 
 function normalizePhone(value) {
@@ -107,6 +108,91 @@ function maskEmail(email) {
 
 function generateSixDigitOtp() {
   return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function calculateServicePricing(category, areaSqftInput) {
+  const service = SERVICES[category] || SERVICES.web;
+
+  if (category === 'web') {
+    return {
+      category: 'web',
+      service,
+      area: null,
+      floorPlanCost: 0,
+      total: service.price,
+      formulaLabel: `Fixed Website Price (${service.deliveryDays} Days Delivery + 2 Updates/Wk for 1 Year)`
+    };
+  }
+
+  const area = Math.max(100, Number(areaSqftInput) || 1000);
+  const floorPlanCost = area * service.ratePerSqft;
+
+  if (category === 'floorplan') {
+    return {
+      category: 'floorplan',
+      service,
+      area,
+      floorPlanCost,
+      total: floorPlanCost,
+      formulaLabel: `${area.toLocaleString('en-IN')} sq.ft × ₹${service.ratePerSqft}/sq.ft (${service.deliveryDays} Days Delivery)`
+    };
+  }
+
+  const total = service.price + floorPlanCost;
+  return {
+    category: 'both',
+    service,
+    area,
+    floorPlanCost,
+    total,
+    formulaLabel: `Website (${formatINR(service.price)}) + Floor Plan (${area.toLocaleString('en-IN')} sq.ft × ₹${service.ratePerSqft} = ${formatINR(floorPlanCost)})`
+  };
+}
+
+// Parse legacy order strings when editing older bookings
+function extractOrderEditDefaults(order) {
+  let websiteType = order.websiteType || 'Business / Corporate Website';
+  let websiteScope = order.websiteScope || '';
+  if (!websiteScope && order.webDetails) {
+    const parts = order.webDetails.split(' — ');
+    if (parts.length >= 2) {
+      websiteType = parts[0].trim();
+      websiteScope = parts.slice(1).join(' — ').trim();
+    } else {
+      websiteScope = order.webDetails;
+    }
+  }
+
+  let buildingType = order.buildingType || 'Residential Building';
+  let floorPlanScope = order.floorPlanScope || '';
+  if (!floorPlanScope && order.floorPlanDetails) {
+    const parts = order.floorPlanDetails.split(' — ');
+    if (parts.length >= 2) {
+      buildingType = parts[0].replace(/\s*\([^)]*\)\s*$/, '').trim() || buildingType;
+      floorPlanScope = parts.slice(1).join(' — ').trim();
+    } else {
+      floorPlanScope = order.floorPlanDetails;
+    }
+  }
+
+  return {
+    category: order.category || 'web',
+    websiteType,
+    websiteScope,
+    buildingType,
+    plotAreaSqft: order.areaSqft || 1000,
+    floorPlanScope,
+    startDate: order.startDate || getTomorrowDate(),
+    notes: order.notes || ''
+  };
 }
 
 // ============================================================================
@@ -156,9 +242,20 @@ export default function App() {
   const [upiUtrInput, setUpiUtrInput] = useState('');
   const [savingOrder, setSavingOrder] = useState(false);
 
-  // Orders state
+  // Orders & Edit Order state
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [editingOrder, setEditingOrder] = useState(null);
+  const [editCategory, setEditCategory] = useState('web');
+  const [editWebsiteType, setEditWebsiteType] = useState('Business / Corporate Website');
+  const [editWebsiteScope, setEditWebsiteScope] = useState('');
+  const [editBuildingType, setEditBuildingType] = useState('Residential Building');
+  const [editPlotAreaSqft, setEditPlotAreaSqft] = useState(1000);
+  const [editFloorPlanScope, setEditFloorPlanScope] = useState('');
+  const [editStartDate, setEditStartDate] = useState(getTomorrowDate);
+  const [editNotes, setEditNotes] = useState('');
+  const [editExtraUtr, setEditExtraUtr] = useState('');
+  const [updatingOrder, setUpdatingOrder] = useState(false);
 
   // Browser tab title
   useEffect(() => {
@@ -181,6 +278,7 @@ export default function App() {
         setAuthModalOpen(false);
         setPaymentModalOpen(false);
         setOrdersModalOpen(false);
+        setEditingOrder(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -188,49 +286,35 @@ export default function App() {
   }, []);
 
   // --------------------------------------------------------------------------
-  // Dynamic Price Calculation
+  // Dynamic Price Calculation (New Booking & Order Update)
   // --------------------------------------------------------------------------
   const activeService = SERVICES[serviceCategory];
   const showWeb = serviceCategory === 'web' || serviceCategory === 'both';
   const showFloorPlan = serviceCategory === 'floorplan' || serviceCategory === 'both';
 
-  const pricing = useMemo(() => {
-    const service = SERVICES[serviceCategory];
-    if (serviceCategory === 'web') {
-      return {
-        category: 'web',
-        service,
-        area: null,
-        floorPlanCost: 0,
-        total: service.price,
-        formulaLabel: 'Fixed Website Price (3 Days Delivery + 2 Updates/Wk for 1 Year)'
-      };
-    }
+  const pricing = useMemo(
+    () => calculateServicePricing(serviceCategory, plotAreaSqft),
+    [serviceCategory, plotAreaSqft]
+  );
 
-    const area = Math.max(100, Number(plotAreaSqft) || 1000);
-    const floorPlanCost = area * service.ratePerSqft;
+  const editShowWeb = editCategory === 'web' || editCategory === 'both';
+  const editShowFloorPlan = editCategory === 'floorplan' || editCategory === 'both';
 
-    if (serviceCategory === 'floorplan') {
-      return {
-        category: 'floorplan',
-        service,
-        area,
-        floorPlanCost,
-        total: floorPlanCost,
-        formulaLabel: `${area.toLocaleString('en-IN')} sq.ft × ₹${service.ratePerSqft}/sq.ft (3 Days Delivery)`
-      };
-    }
+  const editPricing = useMemo(
+    () => calculateServicePricing(editCategory, editPlotAreaSqft),
+    [editCategory, editPlotAreaSqft]
+  );
 
-    const total = service.price + floorPlanCost;
-    return {
-      category: 'both',
-      service,
-      area,
-      floorPlanCost,
-      total,
-      formulaLabel: `Website (₹9,999) + Floor Plan (${area.toLocaleString('en-IN')} sq.ft × ₹10 = ${formatINR(floorPlanCost)})`
-    };
-  }, [serviceCategory, plotAreaSqft]);
+  const editAlreadyPaid = editingOrder ? Number(editingOrder.paidAmount ?? editingOrder.price ?? 0) : 0;
+  const editPriceDiff = editingOrder ? editPricing.total - editAlreadyPaid : 0;
+  const editExpectedDelivery = editingOrder
+    ? getExpectedDeliveryDate(editStartDate, editPricing.service.deliveryDays)
+    : '';
+
+  const editBalanceUpiUri =
+    editingOrder && editPriceDiff > 0
+      ? `upi://pay?pa=${encodeURIComponent(CONFIG.merchantUpiId)}&pn=${encodeURIComponent(CONFIG.merchantPayeeName)}&am=${editPriceDiff}&cu=INR&tn=${encodeURIComponent(`${editingOrder.orderNumber}-UPD`)}`
+      : '#';
 
   const handleSelectPlan = category => {
     setServiceCategory(category);
@@ -246,7 +330,6 @@ export default function App() {
       CONFIG.emailjsServiceId && CONFIG.emailjsTemplateId && CONFIG.emailjsPublicKey;
 
     if (!isEmailJsConfigured) {
-      // Preview fallback until you paste your 3 EmailJS keys in CONFIG
       setGeneratedOtp({
         code: '123456',
         expiresAt: Date.now() + 5 * 60 * 1000
@@ -296,7 +379,6 @@ export default function App() {
     setOtpInput('');
   };
 
-  // Step 1: Look up phone number in Firestore (`users` collection, fallback `orders`)
   const handlePhoneLookup = async e => {
     e.preventDefault();
     const cleanPhone = normalizePhone(authPhone);
@@ -310,7 +392,6 @@ export default function App() {
     try {
       let existingUser = null;
 
-      // 1) Check dedicated `users` collection
       const userSnap = await getDoc(doc(db, 'users', cleanPhone));
       if (userSnap.exists()) {
         const data = userSnap.data();
@@ -324,7 +405,6 @@ export default function App() {
         }
       }
 
-      // 2) Fallback: check previous `orders` in case they booked before
       if (!existingUser) {
         const orderQuery = query(ordersCollection, where('phone', '==', cleanPhone));
         const orderSnap = await getDocs(orderQuery);
@@ -335,7 +415,7 @@ export default function App() {
               name: pastOrder.name || 'Customer',
               phone: cleanPhone,
               email: pastOrder.email.toLowerCase(),
-              isNew: true // save into `users` collection once verified
+              isNew: true
             };
           }
         }
@@ -347,7 +427,6 @@ export default function App() {
         setOtpInput('');
         setAuthStep('otp');
       } else {
-        // Phone not found in DB -> ask for name & email to register
         setAuthPhone(cleanPhone);
         setAuthStep('register');
       }
@@ -359,7 +438,6 @@ export default function App() {
     }
   };
 
-  // Step 2 (New Users Only): Collect Name + Email and send OTP
   const handleRegisterAndSendOtp = async e => {
     e.preventDefault();
     const cleanPhone = normalizePhone(authPhone);
@@ -395,7 +473,6 @@ export default function App() {
     }
   };
 
-  // Step 3: Verify 6-Digit Email OTP & Complete Login
   const handleVerifyOtp = async e => {
     e.preventDefault();
     const entered = otpInput.trim();
@@ -413,7 +490,6 @@ export default function App() {
 
     setAuthLoading(true);
     try {
-      // Save or update verified user record in Firestore `users` collection
       if (pendingAuthUser.isNew) {
         await setDoc(
           doc(db, 'users', pendingAuthUser.phone),
@@ -508,6 +584,278 @@ export default function App() {
   };
 
   // --------------------------------------------------------------------------
+  // Edit / Update Existing Order Handlers
+  // --------------------------------------------------------------------------
+  const openEditOrderModal = order => {
+    const defaults = extractOrderEditDefaults(order);
+    setEditingOrder(order);
+    setEditCategory(defaults.category);
+    setEditWebsiteType(defaults.websiteType);
+    setEditWebsiteScope(defaults.websiteScope);
+    setEditBuildingType(defaults.buildingType);
+    setEditPlotAreaSqft(defaults.plotAreaSqft);
+    setEditFloorPlanScope(defaults.floorPlanScope);
+    setEditStartDate(defaults.startDate);
+    setEditNotes(defaults.notes);
+    setEditExtraUtr('');
+  };
+
+  const handleSaveOrderUpdate = async e => {
+    e.preventDefault();
+    if (!editingOrder) return;
+
+    if (editShowWeb && !editWebsiteScope.trim()) {
+      alert('Please enter your Desired Domain / Business Name for the website.');
+      return;
+    }
+    if (editShowFloorPlan && !editFloorPlanScope.trim()) {
+      alert('Please enter your Plot Dimensions, Facing & Number of Floors.');
+      return;
+    }
+
+    const extraUtr = editExtraUtr.trim();
+    if (extraUtr && !/^[a-zA-Z0-9]{10,20}$/.test(extraUtr)) {
+      alert('Please enter a valid 12-digit UPI UTR Reference Number (or leave blank to pay balance later).');
+      return;
+    }
+
+    const updatedWebDetails = editShowWeb
+      ? `${editWebsiteType} — ${editWebsiteScope.trim()}`
+      : null;
+
+    const updatedFloorPlanDetails = editShowFloorPlan
+      ? `${editBuildingType} (${editPricing.area.toLocaleString('en-IN')} sq.ft) — ${editFloorPlanScope.trim()}`
+      : null;
+
+    let updatedPaidAmount = editAlreadyPaid;
+    let updatedBalanceDue = editPriceDiff;
+    let updatedStatus = editingOrder.status || 'Order Updated';
+    let updatedPaymentRef = editingOrder.paymentRef || '';
+    let updatedPaymentMethod = editingOrder.paymentMethod || '';
+
+    if (editPriceDiff > 0) {
+      if (extraUtr) {
+        updatedPaidAmount = editPricing.total;
+        updatedBalanceDue = 0;
+        updatedStatus = 'Updated (Additional UTR Submitted)';
+        updatedPaymentRef = updatedPaymentRef
+          ? `${updatedPaymentRef}, Balance UTR: ${extraUtr}`
+          : extraUtr;
+        updatedPaymentMethod = `${updatedPaymentMethod} + Balance UPI (${extraUtr})`;
+      } else {
+        updatedStatus = `Updated (Balance Due: ${formatINR(editPriceDiff)})`;
+      }
+    } else if (editPriceDiff < 0) {
+      updatedStatus = `Updated (Refund/Credit: ${formatINR(Math.abs(editPriceDiff))})`;
+    } else {
+      updatedStatus = 'Updated (No Price Change)';
+    }
+
+    const updatePayload = {
+      category: editPricing.category,
+      serviceName: editPricing.service.name,
+      turnaround: editPricing.service.turnaround,
+      websiteType: editShowWeb ? editWebsiteType : null,
+      websiteScope: editShowWeb ? editWebsiteScope.trim() : null,
+      webDetails: updatedWebDetails,
+      buildingType: editShowFloorPlan ? editBuildingType : null,
+      floorPlanScope: editShowFloorPlan ? editFloorPlanScope.trim() : null,
+      floorPlanDetails: updatedFloorPlanDetails,
+      areaSqft: editPricing.area,
+      floorPlanCost: editPricing.floorPlanCost,
+      startDate: editStartDate,
+      expectedDeliveryDate: editExpectedDelivery,
+      notes: editNotes.trim(),
+      previousPrice: editingOrder.price,
+      price: editPricing.total,
+      paidAmount: updatedPaidAmount,
+      balanceDue: updatedBalanceDue,
+      paymentRef: updatedPaymentRef,
+      paymentMethod: updatedPaymentMethod,
+      status: updatedStatus,
+      lastUpdatedDate: new Date().toISOString().split('T')[0],
+      updatedAtMs: Date.now()
+    };
+
+    setUpdatingOrder(true);
+    try {
+      if (editingOrder.id) {
+        await updateDoc(doc(db, 'orders', editingOrder.id), {
+          ...updatePayload,
+          updatedAt: serverTimestamp()
+        });
+      }
+
+      // Sync local cache
+      const cached = JSON.parse(localStorage.getItem('ld_orders') || '[]');
+      const nextCached = cached.map(o =>
+        o.orderNumber === editingOrder.orderNumber ? { ...o, ...updatePayload } : o
+      );
+      localStorage.setItem('ld_orders', JSON.stringify(nextCached));
+
+      const refreshedOrder = { ...editingOrder, ...updatePayload };
+      setEditingOrder(null);
+      await fetchUserOrders();
+
+      const waLines = [
+        `Hello Let's Develop! Order Update Request:`,
+        `Order Number: ${refreshedOrder.orderNumber}`,
+        `Updated Service: ${refreshedOrder.serviceName}`,
+        refreshedOrder.webDetails ? `Website: ${refreshedOrder.webDetails}` : null,
+        refreshedOrder.floorPlanDetails ? `Floor Plan: ${refreshedOrder.floorPlanDetails}` : null,
+        `Updated Total Price: ${formatINR(refreshedOrder.price)}`,
+        `Already Paid: ${formatINR(refreshedOrder.paidAmount)}`,
+        refreshedOrder.balanceDue > 0
+          ? `Balance Payable: ${formatINR(refreshedOrder.balanceDue)}`
+          : refreshedOrder.balanceDue < 0
+            ? `Refund/Credit Adjustment: ${formatINR(Math.abs(refreshedOrder.balanceDue))}`
+            : `Price Difference: ₹0`,
+        extraUtr ? `Additional UTR Submitted: ${extraUtr}` : null,
+        `New Expected Delivery: ${refreshedOrder.expectedDeliveryDate}`,
+        refreshedOrder.notes ? `Notes: ${refreshedOrder.notes}` : null
+      ].filter(Boolean);
+
+      if (
+        window.confirm(
+          `Order ${refreshedOrder.orderNumber} updated! New Total: ${formatINR(refreshedOrder.price)}.\nClick OK to notify Let's Develop on WhatsApp (+91 77658 95851).`
+        )
+      ) {
+        window.open(
+          `https://wa.me/${CONFIG.whatsappNumber}?text=${encodeURIComponent(waLines.join('\n'))}`,
+          '_blank'
+        );
+      }
+    } catch (err) {
+      console.error('Failed to update order in Firestore:', err);
+      alert(
+        'Could not update the order in Firebase. Make sure your Firestore rules allow updates on the orders collection.'
+      );
+    } finally {
+      setUpdatingOrder(false);
+    }
+  };
+
+  // --------------------------------------------------------------------------
+  // PDF Invoice Generator
+  // --------------------------------------------------------------------------
+  const downloadOrderInvoicePdf = order => {
+    const invoiceWin = window.open('', '_blank', 'width=820,height=720');
+    if (!invoiceWin) {
+      alert('Pop-up blocked. Please allow pop-ups for this site to download the PDF invoice.');
+      return;
+    }
+
+    const paidAmount = Number(order.paidAmount ?? order.price ?? 0);
+    const balanceDue = Number(order.balanceDue ?? (order.price - paidAmount));
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Invoice - ${escapeHtml(order.orderNumber)}</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #0f172a; margin: 32px; line-height: 1.5; }
+    .header { display: flex; justify-content: space-between; border-bottom: 2px solid #1d63ed; padding-bottom: 16px; margin-bottom: 24px; }
+    .brand { font-size: 22px; font-weight: 700; color: #1d63ed; }
+    .meta { text-align: right; font-size: 13px; color: #475569; }
+    .grid { display: flex; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
+    .box { flex: 1; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px; font-size: 14px; }
+    .box h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; color: #64748b; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+    th, td { border: 1px solid #e2e8f0; padding: 12px; text-align: left; font-size: 14px; }
+    th { background: #f1f5f9; }
+    .total-row td { font-weight: 700; font-size: 15px; background: #eff6ff; }
+    .footer { margin-top: 28px; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+    @media print { body { margin: 16px; } }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">Let&rsquo;s Develop</div>
+      <div style="font-size:13px;color:#475569;">Technology &amp; Architectural Design Solutions</div>
+      <div style="font-size:12px;color:#64748b;">Punpun, Patna - 804453 | +91 93993 75483 | shantanu001111@gmail.com</div>
+    </div>
+    <div class="meta">
+      <div><strong>INVOICE</strong></div>
+      <div>Order #: <strong>${escapeHtml(order.orderNumber)}</strong></div>
+      <div>Order Date: ${escapeHtml(order.orderDate)}</div>
+      ${order.lastUpdatedDate ? `<div>Last Updated: ${escapeHtml(order.lastUpdatedDate)}</div>` : ''}
+      <div>Expected Delivery: ${escapeHtml(order.expectedDeliveryDate)}</div>
+      <div>Status: ${escapeHtml(order.status)}</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="box">
+      <h4>Billed To</h4>
+      <div><strong>${escapeHtml(order.name)}</strong></div>
+      <div>Phone: ${escapeHtml(order.phone)}</div>
+      <div>Email: ${escapeHtml(order.email)}</div>
+    </div>
+    <div class="box">
+      <h4>Payment Details</h4>
+      <div>Method: ${escapeHtml(order.paymentMethod)}</div>
+      <div>Reference / UTR: ${escapeHtml(order.paymentRef || '-')}</div>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Service &amp; Scope</th>
+        <th>Turnaround</th>
+        <th style="text-align:right;">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <div><strong>${escapeHtml(order.serviceName)}</strong></div>
+          ${order.webDetails ? `<div style="font-size:13px;color:#1d63ed;">Website: ${escapeHtml(order.webDetails)}</div>` : ''}
+          ${order.floorPlanDetails ? `<div style="font-size:13px;color:#0d9488;">Floor Plan: ${escapeHtml(order.floorPlanDetails)}</div>` : ''}
+          ${order.notes ? `<div style="font-size:13px;color:#475569;">Notes: ${escapeHtml(order.notes)}</div>` : ''}
+        </td>
+        <td>${escapeHtml(order.turnaround || '7 Days Delivery')}</td>
+        <td style="text-align:right;">${escapeHtml(formatINR(order.price))}</td>
+      </tr>
+      <tr class="total-row">
+        <td colspan="2" style="text-align:right;">Order Total</td>
+        <td style="text-align:right;">${escapeHtml(formatINR(order.price))}</td>
+      </tr>
+      <tr>
+        <td colspan="2" style="text-align:right;">Amount Paid</td>
+        <td style="text-align:right;">${escapeHtml(formatINR(paidAmount))}</td>
+      </tr>
+      ${
+        balanceDue !== 0
+          ? `<tr>
+              <td colspan="2" style="text-align:right;"><strong>${balanceDue > 0 ? 'Balance Payable' : 'Refund / Credit Adjustment'}</strong></td>
+              <td style="text-align:right;"><strong>${escapeHtml(formatINR(Math.abs(balanceDue)))}</strong></td>
+            </tr>`
+          : ''
+      }
+    </tbody>
+  </table>
+
+  <div class="footer">
+    Thank you for choosing Let&rsquo;s Develop. For support or WhatsApp updates, contact +91 77658 95851.
+  </div>
+
+  <script>
+    window.onload = function () {
+      window.print();
+    };
+  </script>
+</body>
+</html>`;
+
+    invoiceWin.document.open();
+    invoiceWin.document.write(html);
+    invoiceWin.document.close();
+  };
+
+  // --------------------------------------------------------------------------
   // Booking Submit -> Open Payment Modal
   // --------------------------------------------------------------------------
   const handleBookingSubmit = e => {
@@ -551,13 +899,19 @@ export default function App() {
       orderDate: new Date().toISOString().split('T')[0],
       expectedDeliveryDate,
       price: pricing.total,
+      paidAmount: pricing.total,
+      balanceDue: 0,
 
       userKey: normalizePhone(currentUser.phone || currentUser.contact),
       startDate,
       category: pricing.category,
       serviceName: pricing.service.name,
       turnaround: pricing.service.turnaround,
+      websiteType: showWeb ? websiteType : null,
+      websiteScope: showWeb ? websiteScope.trim() : null,
       webDetails,
+      buildingType: showFloorPlan ? buildingType : null,
+      floorPlanScope: showFloorPlan ? floorPlanScope.trim() : null,
       floorPlanDetails,
       areaSqft: pricing.area,
       floorPlanCost: pricing.floorPlanCost,
@@ -781,12 +1135,12 @@ export default function App() {
             </div>
             <div className="hero-stats">
               <div>
-                <strong>₹9,999 Website</strong>
-                <span>3 Days + 2 Updates/Wk (1 Yr)</span>
+                <strong>₹39,999 Website</strong>
+                <span>7 Days + 2 Updates/Wk (1 Yr)</span>
               </div>
               <div>
                 <strong>₹10 / Sq.Ft</strong>
-                <span>Floor Plans in 3 Days</span>
+                <span>Floor Plans in 7 Days</span>
               </div>
               <div>
                 <strong>Mobile Apps</strong>
@@ -805,15 +1159,15 @@ export default function App() {
               </div>
               <div className="panel-body">
                 <div className="preview-box web-box">
-                  <span className="tag">Active &bull; 3 Days Delivery</span>
-                  <h4>Website Development &mdash; ₹9,999</h4>
+                  <span className="tag">Active &bull; 7 Days Delivery</span>
+                  <h4>Website Development &mdash; ₹39,999</h4>
                   <p>
                     Professional business &amp; custom websites, web apps, plus 2 updates per week
                     for 1 full year.
                   </p>
                 </div>
                 <div className="preview-box civil-box">
-                  <span className="tag civil">Active &bull; 3 Days Delivery</span>
+                  <span className="tag civil">Active &bull; 7 Days Delivery</span>
                   <h4>Architectural Floor Plan Design &mdash; ₹10/sq.ft</h4>
                   <p>
                     Residential and commercial building plans priced cleanly at ₹10 per sq.ft.
@@ -836,25 +1190,25 @@ export default function App() {
             <span className="section-tag">Core Services</span>
             <h2>Technology &amp; Architectural Design Solutions</h2>
             <p>
-              Focused engineering and architectural design with transparent pricing and fast
+              Focused engineering and architectural design with transparent pricing and dependable
               turnaround times.
             </p>
           </div>
 
           <div className="services-grid-2">
             <article className="service-card featured">
-              <div className="card-badge">3 Days Delivery</div>
+              <div className="card-badge">7 Days Delivery</div>
               <div className="service-icon web-icon">&lt;/&gt;</div>
               <h3>1. Website Development</h3>
               <div className="price-tag">
-                ₹9,999 <span>/ complete website</span>
+                ₹39,999 <span>/ complete website</span>
               </div>
               <p className="service-desc">
                 Professional business websites, custom websites, responsive designs, and web
                 applications built for reliability and performance.
               </p>
               <ul className="feature-list">
-                <li><strong>Delivery Time:</strong> 3 Days</li>
+                <li><strong>Delivery Time:</strong> 7 Days</li>
                 <li><strong>Included Support:</strong> 2 updates in website per week for 1 year</li>
                 <li>
                   <strong>Includes:</strong> Custom responsive layout, domain setup support, and
@@ -866,12 +1220,12 @@ export default function App() {
                 className="btn btn-primary btn-full select-plan-btn"
                 onClick={() => handleSelectPlan('web')}
               >
-                Book Website Development (₹9,999)
+                Book Website Development (₹39,999)
               </button>
             </article>
 
             <article className="service-card featured civil-border">
-              <div className="card-badge civil-badge">3 Days Delivery</div>
+              <div className="card-badge civil-badge">7 Days Delivery</div>
               <div className="service-icon civil-icon">&#9635;</div>
               <h3>2. Architectural Floor Plan Design</h3>
               <div className="price-tag civil-price">
@@ -882,7 +1236,7 @@ export default function App() {
                 precision, space optimization, and structural clarity.
               </p>
               <ul className="feature-list">
-                <li><strong>Delivery Time:</strong> 3 Days</li>
+                <li><strong>Delivery Time:</strong> 7 Days</li>
                 <li><strong>Pricing Model:</strong> Flat ₹10 per sq.ft based on building area</li>
                 <li>
                   <strong>Includes:</strong> Residential &amp; commercial floor layouts with
@@ -918,7 +1272,7 @@ export default function App() {
               <span className="section-tag">Service Boundaries</span>
               <h3>What We Will NOT Provide</h3>
               <p>
-                To maintain strict engineering quality and fast 3-day delivery,{' '}
+                To maintain strict engineering quality and reliable 7-day delivery,{' '}
                 <strong>Let’s Develop</strong> focuses exclusively on software/web development and
                 architectural floor plans.
               </p>
@@ -977,9 +1331,9 @@ export default function App() {
                     onChange={e => setServiceCategory(e.target.value)}
                     required
                   >
-                    <option value="web">Website Development — ₹9,999 (3 Days)</option>
+                    <option value="web">Website Development — ₹39,999 (7 Days)</option>
                     <option value="floorplan">
-                      Architectural Floor Plan Design — ₹10 / sq.ft (3 Days)
+                      Architectural Floor Plan Design — ₹10 / sq.ft (7 Days)
                     </option>
                     <option value="both">Both (Website Development + Floor Plan Design)</option>
                   </select>
@@ -1085,7 +1439,7 @@ export default function App() {
                         type="text"
                         id="rateDisplay"
                         readOnly
-                        value="₹10 / sq.ft (3 Days Delivery)"
+                        value="₹10 / sq.ft (7 Days Delivery)"
                       />
                     </div>
                   </div>
@@ -1191,7 +1545,7 @@ export default function App() {
                   <li><strong>Login:</strong> Enter your phone number &amp; verify via Email OTP.</li>
                   <li><strong>Select Option:</strong> Choose Website, Floor Plan, or Both.</li>
                   <li><strong>Pay Online:</strong> Complete payment via Direct UPI or Razorpay.</li>
-                  <li><strong>Fast Delivery:</strong> Website in 3 days; Floor Plan in 3 days.</li>
+                  <li><strong>Reliable Delivery:</strong> Website in 7 days; Floor Plan in 7 days.</li>
                 </ol>
               </div>
             </aside>
@@ -1313,7 +1667,7 @@ export default function App() {
           <div>
             <h4>Quick Links</h4>
             <ul className="footer-links">
-              <li><a href="#services">Website Development (₹9,999)</a></li>
+              <li><a href="#services">Website Development (₹39,999)</a></li>
               <li><a href="#services">Floor Plan Design (₹10/sq.ft)</a></li>
               <li><a href="#exclusions">Excluded Services Policy</a></li>
               <li><a href="#booking">Book an Order</a></li>
@@ -1645,38 +1999,299 @@ export default function App() {
                   Floor Plan Design, or Both to create your first order.
                 </p>
               ) : (
-                orders.map(order => (
-                  <div className="order-item" key={order.id || order.orderNumber}>
-                    <div className="order-item-head">
-                      <strong>
-                        {order.orderNumber} &bull; {order.serviceName}
-                      </strong>
-                      <span className="status-pill">{order.status}</span>
+                orders.map(order => {
+                  const paidAmt = Number(order.paidAmount ?? order.price ?? 0);
+                  const balanceDue = Number(order.balanceDue ?? (order.price - paidAmt));
+
+                  return (
+                    <div className="order-item" key={order.id || order.orderNumber}>
+                      <div className="order-item-head">
+                        <strong>
+                          {order.orderNumber} &bull; {order.serviceName}
+                        </strong>
+                        <span className="status-pill">{order.status}</span>
+                      </div>
+                      <p style={{ fontSize: '0.88rem', color: '#475569' }}>
+                        <strong>Client:</strong> {order.name} ({order.phone} | {order.email})
+                      </p>
+                      <p style={{ fontSize: '0.88rem', color: '#475569' }}>
+                        <strong>Order Date:</strong> {order.orderDate} |{' '}
+                        <strong>Expected Delivery:</strong> {order.expectedDeliveryDate}
+                        {order.lastUpdatedDate ? ` (Updated: ${order.lastUpdatedDate})` : ''}
+                      </p>
+                      {order.webDetails && (
+                        <p style={{ fontSize: '0.88rem', color: '#1d63ed' }}>
+                          <strong>Website:</strong> {order.webDetails} (7 Days + 2 Updates/Wk for 1 Yr)
+                        </p>
+                      )}
+                      {order.floorPlanDetails && (
+                        <p style={{ fontSize: '0.88rem', color: '#0d9488' }}>
+                          <strong>Floor Plan:</strong> {order.floorPlanDetails} @ ₹10/sq.ft (7 Days)
+                        </p>
+                      )}
+                      {order.notes && (
+                        <p style={{ fontSize: '0.85rem', color: '#475569' }}>
+                          <strong>Notes:</strong> {order.notes}
+                        </p>
+                      )}
+                      <p style={{ fontSize: '0.95rem', marginTop: 6 }}>
+                        <strong>Total Price:</strong> {formatINR(order.price)} via {order.paymentMethod}
+                      </p>
+                      {balanceDue > 0 && (
+                        <p style={{ fontSize: '0.86rem', color: '#b45309' }}>
+                          <strong>Balance Payable:</strong> {formatINR(balanceDue)} (Already Paid: {formatINR(paidAmt)})
+                        </p>
+                      )}
+                      {balanceDue < 0 && (
+                        <p style={{ fontSize: '0.86rem', color: '#0f766e' }}>
+                          <strong>Refund / Credit Adjustment:</strong> {formatINR(Math.abs(balanceDue))} (Paid: {formatINR(paidAmt)})
+                        </p>
+                      )}
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => openEditOrderModal(order)}
+                        >
+                          Edit / Update Order
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => downloadOrderInvoicePdf(order)}
+                        >
+                          Download PDF Invoice
+                        </button>
+                      </div>
                     </div>
-                    <p style={{ fontSize: '0.88rem', color: '#475569' }}>
-                      <strong>Client:</strong> {order.name} ({order.phone} | {order.email})
-                    </p>
-                    <p style={{ fontSize: '0.88rem', color: '#475569' }}>
-                      <strong>Order Date:</strong> {order.orderDate} |{' '}
-                      <strong>Expected Delivery:</strong> {order.expectedDeliveryDate}
-                    </p>
-                    {order.webDetails && (
-                      <p style={{ fontSize: '0.88rem', color: '#1d63ed' }}>
-                        <strong>Website:</strong> {order.webDetails} (3 Days + 2 Updates/Wk for 1 Yr)
-                      </p>
-                    )}
-                    {order.floorPlanDetails && (
-                      <p style={{ fontSize: '0.88rem', color: '#0d9488' }}>
-                        <strong>Floor Plan:</strong> {order.floorPlanDetails} @ ₹10/sq.ft (3 Days)
-                      </p>
-                    )}
-                    <p style={{ fontSize: '0.95rem', marginTop: 6 }}>
-                      <strong>Price:</strong> {formatINR(order.price)} via {order.paymentMethod}
-                    </p>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit / Update Existing Order Modal */}
+      {editingOrder && (
+        <div
+          className="modal-backdrop"
+          onClick={e => {
+            if (e.target === e.currentTarget) setEditingOrder(null);
+          }}
+        >
+          <div className="modal-card modal-wide">
+            <button
+              type="button"
+              className="modal-close"
+              onClick={() => setEditingOrder(null)}
+            >
+              &times;
+            </button>
+            <h3>Update Order &mdash; {editingOrder.orderNumber}</h3>
+            <p className="modal-sub">
+              Modify your service type, website details, floor plan area/dimensions, or start date.
+              Your price and delivery date recalculate automatically.
+            </p>
+
+            <form onSubmit={handleSaveOrderUpdate}>
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="editCategory">Service Selection *</label>
+                  <select
+                    id="editCategory"
+                    value={editCategory}
+                    onChange={e => setEditCategory(e.target.value)}
+                    required
+                  >
+                    <option value="web">Website Development — ₹39,999 (7 Days)</option>
+                    <option value="floorplan">
+                      Architectural Floor Plan Design — ₹10 / sq.ft (7 Days)
+                    </option>
+                    <option value="both">Both (Website Development + Floor Plan Design)</option>
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="editStartDate">Preferred Start Date *</label>
+                  <input
+                    type="date"
+                    id="editStartDate"
+                    value={editStartDate}
+                    onChange={e => setEditStartDate(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              {editShowWeb && (
+                <div className="form-row">
+                  <div className="form-group">
+                    <label htmlFor="editWebsiteType">Website Category *</label>
+                    <select
+                      id="editWebsiteType"
+                      value={editWebsiteType}
+                      onChange={e => setEditWebsiteType(e.target.value)}
+                    >
+                      <option value="Business / Corporate Website">
+                        Business / Corporate Website
+                      </option>
+                      <option value="E-Commerce / Product Store">E-Commerce / Product Store</option>
+                      <option value="Custom Web Application">Custom Web Application</option>
+                      <option value="Portfolio / Service Booking Site">
+                        Portfolio / Service Booking Site
+                      </option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="editWebsiteScope">Desired Domain / Business Name *</label>
+                    <input
+                      type="text"
+                      id="editWebsiteScope"
+                      placeholder="e.g., mybusiness.in - Construction Firm"
+                      value={editWebsiteScope}
+                      onChange={e => setEditWebsiteScope(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              {editShowFloorPlan && (
+                <>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="editBuildingType">Building Type *</label>
+                      <select
+                        id="editBuildingType"
+                        value={editBuildingType}
+                        onChange={e => setEditBuildingType(e.target.value)}
+                      >
+                        <option value="Residential Building">Residential Building</option>
+                        <option value="Commercial Building">Commercial Building</option>
+                        <option value="Mixed-Use (Residential + Commercial)">
+                          Mixed-Use (Residential + Commercial)
+                        </option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="editPlotAreaSqft">
+                        Updated Building Area (Sq.Ft @ ₹10/sq.ft) *
+                      </label>
+                      <input
+                        type="number"
+                        id="editPlotAreaSqft"
+                        min="100"
+                        step="10"
+                        value={editPlotAreaSqft}
+                        onChange={e => setEditPlotAreaSqft(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="editFloorPlanScope">
+                      Updated Plot Dimensions, Facing &amp; Number of Floors *
+                    </label>
+                    <input
+                      type="text"
+                      id="editFloorPlanScope"
+                      placeholder="e.g., 35x45 ft North-Facing, G+2 Floors, Patna"
+                      value={editFloorPlanScope}
+                      onChange={e => setEditFloorPlanScope(e.target.value)}
+                      required
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="form-group">
+                <label htmlFor="editNotes">Updated Requirements &amp; Notes</label>
+                <input
+                  type="text"
+                  id="editNotes"
+                  placeholder={editPricing.service.notesPlaceholder}
+                  value={editNotes}
+                  onChange={e => setEditNotes(e.target.value)}
+                />
+              </div>
+
+              {/* Live Updated Price Summary */}
+              <div className="order-summary-box" style={{ marginTop: 12 }}>
+                <p><strong>Calculation:</strong> {editPricing.formulaLabel}</p>
+                <p><strong>New Expected Delivery:</strong> {editExpectedDelivery}</p>
+                <p><strong>Previously Paid:</strong> {formatINR(editAlreadyPaid)}</p>
+                <p style={{ fontSize: '1.05rem', marginTop: 6 }}>
+                  <strong>Updated Order Total:</strong> {formatINR(editPricing.total)}
+                </p>
+                {editPriceDiff > 0 ? (
+                  <p style={{ color: '#b45309', marginTop: 4 }}>
+                    <strong>Additional Balance Payable:</strong> {formatINR(editPriceDiff)}
+                  </p>
+                ) : editPriceDiff < 0 ? (
+                  <p style={{ color: '#0f766e', marginTop: 4 }}>
+                    <strong>Refund / Credit Difference:</strong> {formatINR(Math.abs(editPriceDiff))}
+                  </p>
+                ) : (
+                  <p style={{ color: '#15803d', marginTop: 4 }}>
+                    <strong>Price Difference:</strong> ₹0 (No additional payment required)
+                  </p>
+                )}
+              </div>
+
+              {/* Optional Balance UPI Payment Box if Price Increased */}
+              {editPriceDiff > 0 && (
+                <div className="upi-box" style={{ marginTop: 10 }}>
+                  <p>
+                    Pay Balance <strong>{formatINR(editPriceDiff)}</strong> to UPI ID:{' '}
+                    <strong>{CONFIG.merchantUpiId}</strong> (optional now, or settle later)
+                  </p>
+                  <div style={{ margin: '8px 0', textAlign: 'center' }}>
+                    <img
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(editBalanceUpiUri)}`}
+                      alt="Scan UPI QR for Balance"
+                      style={{
+                        width: 130,
+                        height: 130,
+                        borderRadius: 8,
+                        border: '1px solid #cbd5e1'
+                      }}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 4 }}>
+                    <label htmlFor="editExtraUtr">
+                      Balance Payment 12-Digit UPI UTR ID (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      id="editExtraUtr"
+                      maxLength={20}
+                      placeholder="Enter UTR if paid now, or leave blank"
+                      value={editExtraUtr}
+                      onChange={e => setEditExtraUtr(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-full"
+                  disabled={updatingOrder}
+                >
+                  {updatingOrder ? 'Saving Changes...' : 'Save Order Update'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setEditingOrder(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
