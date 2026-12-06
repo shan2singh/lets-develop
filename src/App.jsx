@@ -35,12 +35,15 @@ const CONFIG = {
   emailjsPublicKey: ''   // e.g., 'xxxxxxxxxxxxxxx'
 };
 
+const FESTIVAL_UPDATES_POLICY =
+  'Your package includes up to 12 complimentary festival-based theme/visual updates within 1 year from the date of delivery (e.g., Diwali, Holi, Dusherra, Independence Day, Republic Day, Rakshabandhan, Christmas, New Year, etc.).';
+
 const SERVICES = {
   web: {
     name: 'Website Development',
     price: 39999,
     deliveryDays: 7,
-    turnaround: '7 Days Delivery + 2 Updates/Week (1 Year)',
+    turnaround: '7 Days Delivery + 12 Festival Theme Updates (1 Year)',
     notesPlaceholder: 'Pages/features needed, reference websites, color preferences, etc.'
   },
   floorplan: {
@@ -55,7 +58,7 @@ const SERVICES = {
     price: 39999,
     ratePerSqft: 10,
     deliveryDays: 7,
-    turnaround: '7 Days Delivery (Website + Floor Plan) + 2 Updates/Wk (1 Yr)',
+    turnaround: '7 Days Delivery (Website + Floor Plan) + 12 Festival Theme Updates (1 Yr)',
     notesPlaceholder: 'Website pages/features AND floor plan room count, Vastu preferences, etc.'
   }
 };
@@ -128,7 +131,7 @@ function calculateServicePricing(category, areaSqftInput) {
       area: null,
       floorPlanCost: 0,
       total: service.price,
-      formulaLabel: `Fixed Website Price (${service.deliveryDays} Days Delivery + 2 Updates/Wk for 1 Year)`
+      formulaLabel: `Fixed Website Price (${service.deliveryDays} Days Delivery + 12 Festival Theme Updates/Yr)`
     };
   }
 
@@ -235,6 +238,7 @@ export default function App() {
   const [clientEmail, setClientEmail] = useState('');
   const [startDate, setStartDate] = useState(getTomorrowDate);
   const [projectNotes, setProjectNotes] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
 
   // Payment state
   const [pendingBookingData, setPendingBookingData] = useState(null);
@@ -686,7 +690,6 @@ export default function App() {
         });
       }
 
-      // Sync local cache
       const cached = JSON.parse(localStorage.getItem('ld_orders') || '[]');
       const nextCached = cached.map(o =>
         o.orderNumber === editingOrder.orderNumber ? { ...o, ...updatePayload } : o
@@ -739,7 +742,7 @@ export default function App() {
   // PDF Invoice Generator
   // --------------------------------------------------------------------------
   const downloadOrderInvoicePdf = order => {
-    const invoiceWin = window.open('', '_blank', 'width=820,height=720');
+    const invoiceWin = window.open('', '_blank', 'width=820,height=740');
     if (!invoiceWin) {
       alert('Pop-up blocked. Please allow pop-ups for this site to download the PDF invoice.');
       return;
@@ -765,7 +768,9 @@ export default function App() {
     th, td { border: 1px solid #e2e8f0; padding: 12px; text-align: left; font-size: 14px; }
     th { background: #f1f5f9; }
     .total-row td { font-weight: 700; font-size: 15px; background: #eff6ff; }
-    .footer { margin-top: 28px; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+    .terms { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #475569; margin-top: 16px; }
+    .terms strong { color: #0f172a; }
+    .footer { margin-top: 20px; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 12px; }
     @media print { body { margin: 16px; } }
   </style>
 </head>
@@ -838,6 +843,15 @@ export default function App() {
     </tbody>
   </table>
 
+  <div class="terms">
+    <strong>Terms &amp; Conditions Summary:</strong>
+    (1) Website packages include up to 12 complimentary festival-based theme/visual updates within 1 year from delivery (visual/theme adjustments only; no free feature or structural additions).
+    (2) Digital marketing, SEO, social media management, paid ads, and lead generation are not provided.
+    (3) All payments are strictly non-refundable once development begins / the deliverable is created.
+    (4) Third-party domain, hosting, and server downtime (e.g., GoDaddy, Hostinger, etc.) must be resolved directly with the respective vendor.
+    Subject to Patna, Bihar jurisdiction.
+  </div>
+
   <div class="footer">
     Thank you for choosing Let&rsquo;s Develop. For support or WhatsApp updates, contact +91 77658 95851.
   </div>
@@ -877,6 +891,11 @@ export default function App() {
       return;
     }
 
+    if (!termsAccepted) {
+      alert('Please read and agree to the Terms & Conditions before proceeding to payment.');
+      return;
+    }
+
     const orderNumber = 'LD-' + Math.floor(100000 + Math.random() * 900000);
     const expectedDeliveryDate = getExpectedDeliveryDate(
       startDate,
@@ -901,6 +920,7 @@ export default function App() {
       price: pricing.total,
       paidAmount: pricing.total,
       balanceDue: 0,
+      termsAccepted: true,
 
       userKey: normalizePhone(currentUser.phone || currentUser.contact),
       startDate,
@@ -959,6 +979,7 @@ export default function App() {
     setWebsiteScope('');
     setFloorPlanScope('');
     setProjectNotes('');
+    setTermsAccepted(false);
     setStartDate(getTomorrowDate());
 
     setOrdersModalOpen(true);
@@ -1068,7 +1089,7 @@ export default function App() {
 
           <nav className={`nav-links ${navOpen ? 'open' : ''}`} id="navLinks">
             <a href="#services" onClick={() => setNavOpen(false)}>Services</a>
-            <a href="#exclusions" onClick={() => setNavOpen(false)}>What We Don&apos;t Do</a>
+            <a href="#exclusions" onClick={() => setNavOpen(false)}>Policies &amp; Terms</a>
             <a href="#booking" onClick={() => setNavOpen(false)}>Book Order</a>
             <a href="#team" onClick={() => setNavOpen(false)}>Our Team</a>
             <a href="#contact" onClick={() => setNavOpen(false)}>Contact</a>
@@ -1116,8 +1137,8 @@ export default function App() {
             <h1>We Build Your Digital &amp; Architectural Design Ideas.</h1>
             <p>
               Professional business websites, custom web applications, and precision residential
-              &amp; commercial building floor plans—engineered with transparent pricing and fast
-              turnaround.
+              &amp; commercial building floor plans—engineered with transparent pricing and
+              dependable turnaround.
             </p>
             <div className="hero-cta">
               <a href="#booking" className="btn btn-primary">Book Your Order</a>
@@ -1136,7 +1157,7 @@ export default function App() {
             <div className="hero-stats">
               <div>
                 <strong>₹39,999 Website</strong>
-                <span>7 Days + 2 Updates/Wk (1 Yr)</span>
+                <span>7 Days + 12 Festival Theme Updates/Yr</span>
               </div>
               <div>
                 <strong>₹10 / Sq.Ft</strong>
@@ -1162,8 +1183,8 @@ export default function App() {
                   <span className="tag">Active &bull; 7 Days Delivery</span>
                   <h4>Website Development &mdash; ₹39,999</h4>
                   <p>
-                    Professional business &amp; custom websites, web apps, plus 2 updates per week
-                    for 1 full year.
+                    Professional business &amp; custom websites with up to 12 complimentary
+                    festival-based theme/visual updates within 1 year.
                   </p>
                 </div>
                 <div className="preview-box civil-box">
@@ -1209,9 +1230,12 @@ export default function App() {
               </p>
               <ul className="feature-list">
                 <li><strong>Delivery Time:</strong> 7 Days</li>
-                <li><strong>Included Support:</strong> 2 updates in website per week for 1 year</li>
                 <li>
-                  <strong>Includes:</strong> Custom responsive layout, domain setup support, and
+                  <strong>Included Annual Updates:</strong> {FESTIVAL_UPDATES_POLICY}{' '}
+                  <em>(Theme/visual updates only; new features or structural changes are billed separately.)</em>
+                </li>
+                <li>
+                  <strong>Includes:</strong> Custom responsive layout, domain setup assistance, and
                   secure booking integration
                 </li>
               </ul>
@@ -1264,18 +1288,33 @@ export default function App() {
         </div>
       </section>
 
-      {/* Excluded Services Policy */}
+      {/* Excluded Services & Service Terms Policy */}
       <section id="exclusions" className="section bg-light">
         <div className="container">
           <div className="scope-box">
             <div className="scope-info">
-              <span className="section-tag">Service Boundaries</span>
-              <h3>What We Will NOT Provide</h3>
+              <span className="section-tag">Service Boundaries &amp; Terms</span>
+              <h3>What We Will NOT Provide &amp; Key Policies</h3>
               <p>
                 To maintain strict engineering quality and reliable 7-day delivery,{' '}
                 <strong>Let’s Develop</strong> focuses exclusively on software/web development and
                 architectural floor plans.
               </p>
+              <ul className="feature-list" style={{ marginTop: 14 }}>
+                <li>
+                  <strong>Festival Theme Updates Only:</strong> {FESTIVAL_UPDATES_POLICY} Functional
+                  or feature updates are not included and are quoted separately.
+                </li>
+                <li>
+                  <strong>Strict No-Refund Policy:</strong> All payments are non-refundable once
+                  development commences or the website/floor plan is created.
+                </li>
+                <li>
+                  <strong>Third-Party Hosting &amp; Domains:</strong> Domain, hosting, SSL, and
+                  server uptime (e.g., GoDaddy, Hostinger, etc.) are managed by third-party vendors;
+                  any server downtime or renewal issue must be raised directly with that provider.
+                </li>
+              </ul>
             </div>
             <div className="not-provided-card">
               <h4>Excluded Services (Not Provided):</h4>
@@ -1509,6 +1548,34 @@ export default function App() {
                 />
               </div>
 
+              <div className="form-group" style={{ marginTop: 8 }}>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    fontWeight: 400,
+                    fontSize: '0.88rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={termsAccepted}
+                    onChange={e => setTermsAccepted(e.target.checked)}
+                    style={{ width: 'auto', marginTop: 4 }}
+                    required
+                  />
+                  <span>
+                    I agree to Let&rsquo;s Develop&rsquo;s Terms &amp; Conditions: Website packages
+                    include up to <strong>12 complimentary festival-based theme/visual updates</strong>{' '}
+                    within 1 year (no free feature additions), marketing/SEO services are excluded,
+                    payments are strictly non-refundable once created, and third-party hosting/domain
+                    downtime (e.g., GoDaddy) is handled directly with the hosting vendor.
+                  </span>
+                </label>
+              </div>
+
               <div className="checkout-bar">
                 <div className="total-box">
                   <span>{pricing.formulaLabel}</span>
@@ -1669,7 +1736,7 @@ export default function App() {
             <ul className="footer-links">
               <li><a href="#services">Website Development (₹39,999)</a></li>
               <li><a href="#services">Floor Plan Design (₹10/sq.ft)</a></li>
-              <li><a href="#exclusions">Excluded Services Policy</a></li>
+              <li><a href="#exclusions">Policies &amp; Terms</a></li>
               <li><a href="#booking">Book an Order</a></li>
             </ul>
           </div>
@@ -2021,7 +2088,8 @@ export default function App() {
                       </p>
                       {order.webDetails && (
                         <p style={{ fontSize: '0.88rem', color: '#1d63ed' }}>
-                          <strong>Website:</strong> {order.webDetails} (7 Days + 2 Updates/Wk for 1 Yr)
+                          <strong>Website:</strong> {order.webDetails} (7 Days + 12 Festival Theme
+                          Updates/Yr)
                         </p>
                       )}
                       {order.floorPlanDetails && (
@@ -2039,12 +2107,14 @@ export default function App() {
                       </p>
                       {balanceDue > 0 && (
                         <p style={{ fontSize: '0.86rem', color: '#b45309' }}>
-                          <strong>Balance Payable:</strong> {formatINR(balanceDue)} (Already Paid: {formatINR(paidAmt)})
+                          <strong>Balance Payable:</strong> {formatINR(balanceDue)} (Already Paid:{' '}
+                          {formatINR(paidAmt)})
                         </p>
                       )}
                       {balanceDue < 0 && (
                         <p style={{ fontSize: '0.86rem', color: '#0f766e' }}>
-                          <strong>Refund / Credit Adjustment:</strong> {formatINR(Math.abs(balanceDue))} (Paid: {formatINR(paidAmt)})
+                          <strong>Refund / Credit Adjustment:</strong>{' '}
+                          {formatINR(Math.abs(balanceDue))} (Paid: {formatINR(paidAmt)})
                         </p>
                       )}
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
