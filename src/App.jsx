@@ -261,9 +261,26 @@ export default function App() {
   const [editExtraUtr, setEditExtraUtr] = useState('');
   const [updatingOrder, setUpdatingOrder] = useState(false);
 
-  // Browser tab title
+  // Browser tab title & </> favicon
   useEffect(() => {
     document.title = "Let's Develop";
+
+    const svgIcon = `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="14" fill="#1d63ed"/>
+        <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle"
+              font-family="monospace" font-weight="700" font-size="28" fill="#ffffff">&lt;/&gt;</text>
+      </svg>
+    `.trim();
+
+    let link = document.querySelector("link[rel~='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.type = 'image/svg+xml';
+    link.href = `data:image/svg+xml,${encodeURIComponent(svgIcon)}`;
   }, []);
 
   // Sync user details into booking form on login
