@@ -354,7 +354,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [otpMode, setOtpMode] = useState('live');
 
-  // Booking form state
+  // Booking form & active package highlight state (defaults to 'standard')
   const [serviceCategory, setServiceCategory] = useState('web');
   const [websiteTier, setWebsiteTier] = useState('standard');
   const [websiteType, setWebsiteType] = useState('Business / Corporate Website');
@@ -1372,13 +1372,12 @@ export default function App() {
             <span className="section-tag">1. Website Development Packages</span>
             <h2>Choose a Website Plan That Fits Your Stage</h2>
             <p>
-              Start lean at ₹10,000 or unlock online bookings, customer login, admin dashboards, and
-              12 annual festival updates at ₹40,000. Upgrade anytime within 60 days by paying only
-              the balance difference.
+              Click any plan card below to highlight and compare its features. Start lean at
+              ₹10,000 or unlock full web-app capabilities at ₹40,000.
             </p>
           </div>
 
-          {/* 4-Tier Website Pricing Cards */}
+          {/* 4-Tier Website Pricing Cards (Dynamic Blue Highlight) */}
           <div
             style={{
               display: 'grid',
@@ -1387,54 +1386,72 @@ export default function App() {
               marginBottom: 32
             }}
           >
-            {WEB_TIER_LIST.map((tier, idx) => (
-              <article
-                key={tier.id}
-                className={`service-card ${tier.popular ? 'featured' : ''}`}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  border: tier.popular ? '2px solid #1d63ed' : undefined,
-                  position: 'relative'
-                }}
-              >
-                <div>
-                  <div
-                    className="card-badge"
-                    style={
-                      tier.popular
-                        ? { background: '#1d63ed', color: '#ffffff' }
-                        : undefined
-                    }
-                  >
-                    {tier.badge}
-                  </div>
-                  <div className="service-icon web-icon">&lt;/&gt;</div>
-                  <h3>
-                    {idx + 1}. {tier.name}
-                  </h3>
-                  <div className="price-tag">
-                    {formatINR(tier.price)} <span>/ one-time</span>
-                  </div>
-                  <p className="service-desc">{tier.summary}</p>
-                  <ul className="feature-list">
-                    {tier.features.map(item => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
+            {WEB_TIER_LIST.map((tier, idx) => {
+              const isSelected = websiteTier === tier.id;
 
-                <button
-                  type="button"
-                  className={`btn ${tier.popular ? 'btn-primary' : 'btn-outline'} btn-full select-plan-btn`}
-                  style={{ marginTop: 16 }}
-                  onClick={() => handleSelectPlan('web', tier.id)}
+              return (
+                <article
+                  key={tier.id}
+                  onClick={() => {
+                    setServiceCategory('web');
+                    setWebsiteTier(tier.id);
+                  }}
+                  className={`service-card ${isSelected ? 'featured' : ''}`}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    border: isSelected ? '2px solid #1d63ed' : '1px solid #e2e8f0',
+                    boxShadow: isSelected
+                      ? '0 10px 26px rgba(29, 99, 237, 0.14)'
+                      : undefined,
+                    cursor: 'pointer',
+                    transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
+                    position: 'relative'
+                  }}
                 >
-                  Select {tier.name} ({formatINR(tier.price)})
-                </button>
-              </article>
-            ))}
+                  <div>
+                    <div
+                      className="card-badge"
+                      style={
+                        isSelected
+                          ? { background: '#1d63ed', color: '#ffffff' }
+                          : undefined
+                      }
+                    >
+                      {tier.badge}
+                    </div>
+                    <div className="service-icon web-icon">&lt;/&gt;</div>
+                    <h3>
+                      {idx + 1}. {tier.name}
+                    </h3>
+                    <div className="price-tag">
+                      {formatINR(tier.price)} <span>/ one-time</span>
+                    </div>
+                    <p className="service-desc">{tier.summary}</p>
+                    <ul className="feature-list">
+                      {tier.features.map(item => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`btn ${isSelected ? 'btn-primary' : 'btn-outline'} btn-full select-plan-btn`}
+                    style={{ marginTop: 16 }}
+                    onClick={e => {
+                      e.stopPropagation();
+                      handleSelectPlan('web', tier.id);
+                    }}
+                  >
+                    {isSelected
+                      ? `Book ${tier.name} (${formatINR(tier.price)})`
+                      : `Select ${tier.name} (${formatINR(tier.price)})`}
+                  </button>
+                </article>
+              );
+            })}
           </div>
 
           {/* Side-by-Side Feature Comparison Table */}
@@ -1458,25 +1475,40 @@ export default function App() {
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                   <th style={{ padding: '12px 14px', textAlign: 'left' }}>Feature</th>
-                  {WEB_TIER_LIST.map(t => (
-                    <th
-                      key={t.id}
-                      style={{
-                        padding: '12px 14px',
-                        textAlign: 'left',
-                        color: t.popular ? '#1d63ed' : '#0f172a'
-                      }}
-                    >
-                      {t.name} ({formatINR(t.price)})
-                    </th>
-                  ))}
+                  {WEB_TIER_LIST.map(t => {
+                    const isColSelected = websiteTier === t.id;
+                    return (
+                      <th
+                        key={t.id}
+                        onClick={() => {
+                          setServiceCategory('web');
+                          setWebsiteTier(t.id);
+                        }}
+                        style={{
+                          padding: '12px 14px',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          background: isColSelected ? '#eff6ff' : undefined,
+                          color: isColSelected ? '#1d63ed' : '#0f172a'
+                        }}
+                      >
+                        {t.name} ({formatINR(t.price)})
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
                 <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={{ padding: '10px 14px', fontWeight: 600 }}>Delivery Time</td>
                   {WEB_TIER_LIST.map(t => (
-                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                    <td
+                      key={t.id}
+                      style={{
+                        padding: '10px 14px',
+                        background: websiteTier === t.id ? '#f8fbff' : undefined
+                      }}
+                    >
                       {t.deliveryDays} Days
                     </td>
                   ))}
@@ -1484,7 +1516,13 @@ export default function App() {
                 <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={{ padding: '10px 14px', fontWeight: 600 }}>Pages / Scale</td>
                   {WEB_TIER_LIST.map(t => (
-                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                    <td
+                      key={t.id}
+                      style={{
+                        padding: '10px 14px',
+                        background: websiteTier === t.id ? '#f8fbff' : undefined
+                      }}
+                    >
                       {t.pages}
                     </td>
                   ))}
@@ -1492,7 +1530,13 @@ export default function App() {
                 <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={{ padding: '10px 14px', fontWeight: 600 }}>Catalogue / Gallery</td>
                   {WEB_TIER_LIST.map(t => (
-                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                    <td
+                      key={t.id}
+                      style={{
+                        padding: '10px 14px',
+                        background: websiteTier === t.id ? '#f8fbff' : undefined
+                      }}
+                    >
                       {t.catalogue}
                     </td>
                   ))}
@@ -1500,7 +1544,13 @@ export default function App() {
                 <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={{ padding: '10px 14px', fontWeight: 600 }}>Forms &amp; Payments</td>
                   {WEB_TIER_LIST.map(t => (
-                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                    <td
+                      key={t.id}
+                      style={{
+                        padding: '10px 14px',
+                        background: websiteTier === t.id ? '#f8fbff' : undefined
+                      }}
+                    >
                       {t.formsPayments}
                     </td>
                   ))}
@@ -1508,7 +1558,13 @@ export default function App() {
                 <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={{ padding: '10px 14px', fontWeight: 600 }}>Admin Dashboard</td>
                   {WEB_TIER_LIST.map(t => (
-                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                    <td
+                      key={t.id}
+                      style={{
+                        padding: '10px 14px',
+                        background: websiteTier === t.id ? '#f8fbff' : undefined
+                      }}
+                    >
                       {t.adminPortal}
                     </td>
                   ))}
@@ -1518,7 +1574,13 @@ export default function App() {
                     Festival Theme Updates (1 Yr)
                   </td>
                   {WEB_TIER_LIST.map(t => (
-                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                    <td
+                      key={t.id}
+                      style={{
+                        padding: '10px 14px',
+                        background: websiteTier === t.id ? '#f8fbff' : undefined
+                      }}
+                    >
                       {t.festivalUpdates > 0
                         ? `${t.festivalUpdates} Festivals Included`
                         : '0 (Paid Add-on)'}
@@ -2703,3 +2765,8 @@ export default function App() {
     </>
   );
 }
+/*
+git add .
+git commit -m "Add 4 website pricing tiers (10k to 40k)"
+git push
+*/
