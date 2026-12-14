@@ -35,33 +35,109 @@ const CONFIG = {
   emailjsPublicKey: ''   // e.g., 'xxxxxxxxxxxxxxx'
 };
 
-const FESTIVAL_UPDATES_POLICY =
-  'Your package includes up to 12 complimentary festival-based theme/visual updates within 1 year from the date of delivery (e.g., Diwali, Holi, Dusherra, Independence Day, Republic Day, Rakshabandhan, Christmas, New Year, etc.).';
+const FLOORPLAN_RATE_PER_SQFT = 10;
+const FLOORPLAN_DELIVERY_DAYS = 7;
 
-const SERVICES = {
-  web: {
-    name: 'Website Development',
-    price: 39999,
-    deliveryDays: 7,
-    turnaround: '7 Days Delivery + 12 Festival Theme Updates (1 Year)',
-    notesPlaceholder: 'Pages/features needed, reference websites, color preferences, etc.'
+const WEB_TIERS = {
+  basic: {
+    id: 'basic',
+    name: 'Basic Presence',
+    shortLabel: '1. Basic Presence — ₹10,000 (3 Days)',
+    price: 10000,
+    deliveryDays: 3,
+    festivalUpdates: 0,
+    badge: 'Starter • 3 Days',
+    popular: false,
+    pages: '1–3 Pages (Responsive)',
+    catalogue: 'Basic photo strip (up to 6 photos)',
+    formsPayments: 'Call, WhatsApp & Google Maps buttons',
+    adminPortal: 'None',
+    summary:
+      'Clean digital presence for local shops, clinics, and freelancers who want customers to find and contact them fast.',
+    features: [
+      '1–3 mobile-responsive static pages',
+      'Direct Call, WhatsApp & Google Map location buttons',
+      'Domain connection & basic setup assistance',
+      '0 free festival updates (available as paid add-on)'
+    ]
   },
-  floorplan: {
-    name: 'Architectural Floor Plan Design',
-    ratePerSqft: 10,
-    deliveryDays: 7,
-    turnaround: '7 Days Delivery',
-    notesPlaceholder: 'Vastu preferences, room count (e.g., 3BHK), parking, setbacks, etc.'
+  standard: {
+    id: 'standard',
+    name: 'Business Standard',
+    shortLabel: '2. Business Standard — ₹18,000 (5 Days)',
+    price: 18000,
+    deliveryDays: 5,
+    festivalUpdates: 4,
+    badge: 'Most Popular • 5 Days',
+    popular: true,
+    pages: '5–6 Pages',
+    catalogue: 'Categorised gallery / menu / catalogue',
+    formsPayments: 'Enquiry form connected to WhatsApp / Email',
+    adminPortal: 'None',
+    summary:
+      'Ideal for showrooms, restaurants, marriage halls, and local businesses showcasing products or services with lead capture.',
+    features: [
+      '5–6 responsive pages with categorised product/service gallery',
+      'Customer enquiry form routed to WhatsApp & Email',
+      '4 complimentary festival theme/visual updates (1 Year)',
+      'Domain setup & clean business presentation'
+    ]
   },
-  both: {
-    name: 'Website Development + Architectural Floor Plan',
-    price: 39999,
-    ratePerSqft: 10,
+  growth: {
+    id: 'growth',
+    name: 'Growth & Booking',
+    shortLabel: '3. Growth & Booking — ₹28,000 (6 Days)',
+    price: 28000,
+    deliveryDays: 6,
+    festivalUpdates: 8,
+    badge: 'Booking Desk • 6 Days',
+    popular: false,
+    pages: '7–10 Pages',
+    catalogue: 'Interactive catalogue or live price estimator',
+    formsPayments: 'Booking form + 1-click PDF quote + UPI/Razorpay',
+    adminPortal: 'None',
+    summary:
+      'Built for service providers, halls, and showrooms that want instant price estimates, PDF quotations, and online advance payments.',
+    features: [
+      '7–10 responsive pages with interactive catalogue or price calculator',
+      'Online booking form with printable PDF quotation',
+      'UPI & Razorpay online payment integration',
+      '8 complimentary festival theme/visual updates (1 Year)'
+    ]
+  },
+  pro: {
+    id: 'pro',
+    name: 'Complete Pro',
+    shortLabel: '4. Complete Pro — ₹40,000 (7 Days)',
+    price: 40000,
     deliveryDays: 7,
-    turnaround: '7 Days Delivery (Website + Floor Plan) + 12 Festival Theme Updates (1 Yr)',
-    notesPlaceholder: 'Website pages/features AND floor plan room count, Vastu preferences, etc.'
+    festivalUpdates: 12,
+    badge: 'Full Web App • 7 Days',
+    popular: false,
+    pages: 'Unlimited / Full Web App',
+    catalogue: 'Full searchable catalogue / e-commerce store',
+    formsPayments: 'Customer Login/OTP + Payments + Order Tracking & Edit',
+    adminPortal: 'Staff / Owner Admin Dashboard + PDF Invoices',
+    summary:
+      'Complete custom web application with database, customer login/OTP, live order tracking & editing, staff admin panel, and all 12 festival updates.',
+    features: [
+      'Unlimited pages / full custom web application with database',
+      'Customer OTP login, order tracking & self-service order editing',
+      'Staff/Owner admin dashboard & automated PDF invoices',
+      '12 complimentary festival theme/visual updates (1 Year)'
+    ]
   }
 };
+
+const WEB_TIER_LIST = [
+  WEB_TIERS.basic,
+  WEB_TIERS.standard,
+  WEB_TIERS.growth,
+  WEB_TIERS.pro
+];
+
+const FESTIVAL_UPDATES_POLICY =
+  'Complimentary festival-based theme/visual updates (e.g., Diwali, Holi, Dussehra, Independence Day, Republic Day, Eid, Christmas, New Year) are valid within 1 year from delivery based on your selected tier (0 in Basic, 4 in Standard, 8 in Growth, 12 in Complete Pro). Visual/theme adjustments only; new features or structural changes are billed separately.';
 
 const ordersCollection = collection(db, 'orders');
 
@@ -75,9 +151,12 @@ function getTomorrowDate() {
 }
 
 function getExpectedDeliveryDate(startDateStr, daysToAdd = 7) {
-  const d = startDateStr ? new Date(startDateStr) : new Date();
-  d.setDate(d.getDate() + daysToAdd);
-  return d.toISOString().split('T')[0];
+  const base = startDateStr ? new Date(`${startDateStr}T00:00:00`) : new Date();
+  base.setDate(base.getDate() + daysToAdd);
+  const year = base.getFullYear();
+  const month = String(base.getMonth() + 1).padStart(2, '0');
+  const day = String(base.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 function formatINR(amount) {
@@ -121,47 +200,95 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function calculateServicePricing(category, areaSqftInput) {
-  const service = SERVICES[category] || SERVICES.web;
+function getNotesPlaceholder(category) {
+  if (category === 'floorplan') {
+    return 'Vastu preferences, room count (e.g., 3BHK), parking, setbacks, etc.';
+  }
+  if (category === 'both') {
+    return 'Website pages/features AND floor plan room count, Vastu preferences, etc.';
+  }
+  return 'Pages/features needed, reference websites, color preferences, etc.';
+}
+
+function calculateServicePricing(category, webTierKey, areaSqftInput) {
+  const tier = WEB_TIERS[webTierKey] || WEB_TIERS.standard;
 
   if (category === 'web') {
+    const festivalNote =
+      tier.festivalUpdates > 0
+        ? `${tier.festivalUpdates} Festival Theme Updates (1 Yr)`
+        : 'No Free Festival Updates';
+    const turnaround = `${tier.deliveryDays} Days Delivery + ${festivalNote}`;
+
     return {
       category: 'web',
-      service,
+      tier,
+      serviceName: `Website Development — ${tier.name}`,
+      deliveryDays: tier.deliveryDays,
+      turnaround,
+      notesPlaceholder: getNotesPlaceholder('web'),
       area: null,
+      webCost: tier.price,
       floorPlanCost: 0,
-      total: service.price,
-      formulaLabel: `Fixed Website Price (${service.deliveryDays} Days Delivery + 12 Festival Theme Updates/Yr)`
+      total: tier.price,
+      formulaLabel: `${tier.name} (${formatINR(tier.price)} • ${turnaround})`
     };
   }
 
   const area = Math.max(100, Number(areaSqftInput) || 1000);
-  const floorPlanCost = area * service.ratePerSqft;
+  const floorPlanCost = area * FLOORPLAN_RATE_PER_SQFT;
 
   if (category === 'floorplan') {
+    const turnaround = `${FLOORPLAN_DELIVERY_DAYS} Days Delivery`;
     return {
       category: 'floorplan',
-      service,
+      tier: null,
+      serviceName: 'Architectural Floor Plan Design',
+      deliveryDays: FLOORPLAN_DELIVERY_DAYS,
+      turnaround,
+      notesPlaceholder: getNotesPlaceholder('floorplan'),
       area,
+      webCost: 0,
       floorPlanCost,
       total: floorPlanCost,
-      formulaLabel: `${area.toLocaleString('en-IN')} sq.ft × ₹${service.ratePerSqft}/sq.ft (${service.deliveryDays} Days Delivery)`
+      formulaLabel: `${area.toLocaleString('en-IN')} sq.ft × ₹${FLOORPLAN_RATE_PER_SQFT}/sq.ft (${turnaround})`
     };
   }
 
-  const total = service.price + floorPlanCost;
+  const deliveryDays = Math.max(tier.deliveryDays, FLOORPLAN_DELIVERY_DAYS);
+  const festivalNote =
+    tier.festivalUpdates > 0
+      ? ` + ${tier.festivalUpdates} Festival Updates (1 Yr)`
+      : '';
+  const turnaround = `${deliveryDays} Days Delivery (Website + Floor Plan)${festivalNote}`;
+  const total = tier.price + floorPlanCost;
+
   return {
     category: 'both',
-    service,
+    tier,
+    serviceName: `Website (${tier.name}) + Architectural Floor Plan`,
+    deliveryDays,
+    turnaround,
+    notesPlaceholder: getNotesPlaceholder('both'),
     area,
+    webCost: tier.price,
     floorPlanCost,
     total,
-    formulaLabel: `Website (${formatINR(service.price)}) + Floor Plan (${area.toLocaleString('en-IN')} sq.ft × ₹${service.ratePerSqft} = ${formatINR(floorPlanCost)})`
+    formulaLabel: `${tier.name} (${formatINR(tier.price)}) + Floor Plan (${area.toLocaleString('en-IN')} sq.ft × ₹${FLOORPLAN_RATE_PER_SQFT} = ${formatINR(floorPlanCost)})`
   };
 }
 
-// Parse legacy order strings when editing older bookings
+// Parse legacy or current order objects when opening the Edit Order modal
 function extractOrderEditDefaults(order) {
+  let websiteTier = order.websiteTier || '';
+  if (!websiteTier || !WEB_TIERS[websiteTier]) {
+    const legacyWebPrice = Number(order.webCost ?? order.price ?? 0);
+    if (legacyWebPrice <= 12000) websiteTier = 'basic';
+    else if (legacyWebPrice <= 22000) websiteTier = 'standard';
+    else if (legacyWebPrice <= 33000) websiteTier = 'growth';
+    else websiteTier = 'pro';
+  }
+
   let websiteType = order.websiteType || 'Business / Corporate Website';
   let websiteScope = order.websiteScope || '';
   if (!websiteScope && order.webDetails) {
@@ -188,6 +315,7 @@ function extractOrderEditDefaults(order) {
 
   return {
     category: order.category || 'web',
+    websiteTier,
     websiteType,
     websiteScope,
     buildingType,
@@ -221,13 +349,14 @@ export default function App() {
   const [authName, setAuthName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [pendingAuthUser, setPendingAuthUser] = useState(null);
-  const [generatedOtp, setGeneratedOtp] = useState(null); // { code, expiresAt }
+  const [generatedOtp, setGeneratedOtp] = useState(null);
   const [otpInput, setOtpInput] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
-  const [otpMode, setOtpMode] = useState('live'); // 'live' | 'preview'
+  const [otpMode, setOtpMode] = useState('live');
 
   // Booking form state
   const [serviceCategory, setServiceCategory] = useState('web');
+  const [websiteTier, setWebsiteTier] = useState('standard');
   const [websiteType, setWebsiteType] = useState('Business / Corporate Website');
   const [websiteScope, setWebsiteScope] = useState('');
   const [buildingType, setBuildingType] = useState('Residential Building');
@@ -251,6 +380,7 @@ export default function App() {
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [editingOrder, setEditingOrder] = useState(null);
   const [editCategory, setEditCategory] = useState('web');
+  const [editWebsiteTier, setEditWebsiteTier] = useState('standard');
   const [editWebsiteType, setEditWebsiteType] = useState('Business / Corporate Website');
   const [editWebsiteScope, setEditWebsiteScope] = useState('');
   const [editBuildingType, setEditBuildingType] = useState('Residential Building');
@@ -309,27 +439,26 @@ export default function App() {
   // --------------------------------------------------------------------------
   // Dynamic Price Calculation (New Booking & Order Update)
   // --------------------------------------------------------------------------
-  const activeService = SERVICES[serviceCategory];
   const showWeb = serviceCategory === 'web' || serviceCategory === 'both';
   const showFloorPlan = serviceCategory === 'floorplan' || serviceCategory === 'both';
 
   const pricing = useMemo(
-    () => calculateServicePricing(serviceCategory, plotAreaSqft),
-    [serviceCategory, plotAreaSqft]
+    () => calculateServicePricing(serviceCategory, websiteTier, plotAreaSqft),
+    [serviceCategory, websiteTier, plotAreaSqft]
   );
 
   const editShowWeb = editCategory === 'web' || editCategory === 'both';
   const editShowFloorPlan = editCategory === 'floorplan' || editCategory === 'both';
 
   const editPricing = useMemo(
-    () => calculateServicePricing(editCategory, editPlotAreaSqft),
-    [editCategory, editPlotAreaSqft]
+    () => calculateServicePricing(editCategory, editWebsiteTier, editPlotAreaSqft),
+    [editCategory, editWebsiteTier, editPlotAreaSqft]
   );
 
   const editAlreadyPaid = editingOrder ? Number(editingOrder.paidAmount ?? editingOrder.price ?? 0) : 0;
   const editPriceDiff = editingOrder ? editPricing.total - editAlreadyPaid : 0;
   const editExpectedDelivery = editingOrder
-    ? getExpectedDeliveryDate(editStartDate, editPricing.service.deliveryDays)
+    ? getExpectedDeliveryDate(editStartDate, editPricing.deliveryDays)
     : '';
 
   const editBalanceUpiUri =
@@ -337,8 +466,11 @@ export default function App() {
       ? `upi://pay?pa=${encodeURIComponent(CONFIG.merchantUpiId)}&pn=${encodeURIComponent(CONFIG.merchantPayeeName)}&am=${editPriceDiff}&cu=INR&tn=${encodeURIComponent(`${editingOrder.orderNumber}-UPD`)}`
       : '#';
 
-  const handleSelectPlan = category => {
+  const handleSelectPlan = (category, tierKey = null) => {
     setServiceCategory(category);
+    if (tierKey && WEB_TIERS[tierKey]) {
+      setWebsiteTier(tierKey);
+    }
     const el = document.getElementById('booking');
     if (el) el.scrollIntoView({ behavior: 'smooth' });
   };
@@ -611,6 +743,7 @@ export default function App() {
     const defaults = extractOrderEditDefaults(order);
     setEditingOrder(order);
     setEditCategory(defaults.category);
+    setEditWebsiteTier(defaults.websiteTier);
     setEditWebsiteType(defaults.websiteType);
     setEditWebsiteScope(defaults.websiteScope);
     setEditBuildingType(defaults.buildingType);
@@ -641,7 +774,7 @@ export default function App() {
     }
 
     const updatedWebDetails = editShowWeb
-      ? `${editWebsiteType} — ${editWebsiteScope.trim()}`
+      ? `[${editPricing.tier.name} - ${formatINR(editPricing.tier.price)}] ${editWebsiteType} — ${editWebsiteScope.trim()}`
       : null;
 
     const updatedFloorPlanDetails = editShowFloorPlan
@@ -674,8 +807,11 @@ export default function App() {
 
     const updatePayload = {
       category: editPricing.category,
-      serviceName: editPricing.service.name,
-      turnaround: editPricing.service.turnaround,
+      serviceName: editPricing.serviceName,
+      turnaround: editPricing.turnaround,
+      websiteTier: editShowWeb ? editPricing.tier.id : null,
+      websiteTierName: editShowWeb ? editPricing.tier.name : null,
+      festivalUpdatesIncluded: editShowWeb ? editPricing.tier.festivalUpdates : 0,
       websiteType: editShowWeb ? editWebsiteType : null,
       websiteScope: editShowWeb ? editWebsiteScope.trim() : null,
       webDetails: updatedWebDetails,
@@ -683,6 +819,7 @@ export default function App() {
       floorPlanScope: editShowFloorPlan ? editFloorPlanScope.trim() : null,
       floorPlanDetails: updatedFloorPlanDetails,
       areaSqft: editPricing.area,
+      webCost: editPricing.webCost,
       floorPlanCost: editPricing.floorPlanCost,
       startDate: editStartDate,
       expectedDeliveryDate: editExpectedDelivery,
@@ -826,7 +963,7 @@ export default function App() {
     <thead>
       <tr>
         <th>Service &amp; Scope</th>
-        <th>Turnaround</th>
+        <th>Turnaround &amp; Support</th>
         <th style="text-align:right;">Amount</th>
       </tr>
     </thead>
@@ -862,9 +999,9 @@ export default function App() {
 
   <div class="terms">
     <strong>Terms &amp; Conditions Summary:</strong>
-    (1) Website packages include up to 12 complimentary festival-based theme/visual updates within 1 year from delivery (visual/theme adjustments only; no free feature or structural additions).
+    (1) Complimentary festival theme/visual updates within 1 year apply per selected tier (Basic: 0, Standard: 4, Growth: 8, Complete Pro: 12; visual adjustments only, no free feature or structural additions).
     (2) Digital marketing, SEO, social media management, paid ads, and lead generation are not provided.
-    (3) All payments are strictly non-refundable once development begins / the deliverable is created.
+    (3) All payments are strictly non-refundable once development begins or the deliverable is created.
     (4) Third-party domain, hosting, and server downtime (e.g., GoDaddy, Hostinger, etc.) must be resolved directly with the respective vendor.
     Subject to Patna, Bihar jurisdiction.
   </div>
@@ -916,10 +1053,12 @@ export default function App() {
     const orderNumber = 'LD-' + Math.floor(100000 + Math.random() * 900000);
     const expectedDeliveryDate = getExpectedDeliveryDate(
       startDate,
-      pricing.service.deliveryDays
+      pricing.deliveryDays
     );
 
-    const webDetails = showWeb ? `${websiteType} — ${websiteScope.trim()}` : null;
+    const webDetails = showWeb
+      ? `[${pricing.tier.name} - ${formatINR(pricing.tier.price)}] ${websiteType} — ${websiteScope.trim()}`
+      : null;
 
     const floorPlanDetails = showFloorPlan
       ? `${buildingType} (${pricing.area.toLocaleString('en-IN')} sq.ft) — ${floorPlanScope.trim()}`
@@ -942,8 +1081,11 @@ export default function App() {
       userKey: normalizePhone(currentUser.phone || currentUser.contact),
       startDate,
       category: pricing.category,
-      serviceName: pricing.service.name,
-      turnaround: pricing.service.turnaround,
+      serviceName: pricing.serviceName,
+      turnaround: pricing.turnaround,
+      websiteTier: showWeb ? pricing.tier.id : null,
+      websiteTierName: showWeb ? pricing.tier.name : null,
+      festivalUpdatesIncluded: showWeb ? pricing.tier.festivalUpdates : 0,
       websiteType: showWeb ? websiteType : null,
       websiteScope: showWeb ? websiteScope.trim() : null,
       webDetails,
@@ -951,6 +1093,7 @@ export default function App() {
       floorPlanScope: showFloorPlan ? floorPlanScope.trim() : null,
       floorPlanDetails,
       areaSqft: pricing.area,
+      webCost: pricing.webCost,
       floorPlanCost: pricing.floorPlanCost,
       notes: projectNotes.trim(),
       createdAtMs: Date.now()
@@ -1105,7 +1248,7 @@ export default function App() {
           </a>
 
           <nav className={`nav-links ${navOpen ? 'open' : ''}`} id="navLinks">
-            <a href="#services" onClick={() => setNavOpen(false)}>Services</a>
+            <a href="#services" onClick={() => setNavOpen(false)}>Packages &amp; Pricing</a>
             <a href="#exclusions" onClick={() => setNavOpen(false)}>Policies &amp; Terms</a>
             <a href="#booking" onClick={() => setNavOpen(false)}>Book Order</a>
             <a href="#team" onClick={() => setNavOpen(false)}>Our Team</a>
@@ -1153,12 +1296,12 @@ export default function App() {
             </div>
             <h1>We Build Your Digital &amp; Architectural Design Ideas.</h1>
             <p>
-              Professional business websites, custom web applications, and precision residential
-              &amp; commercial building floor plans—engineered with transparent pricing and
-              dependable turnaround.
+              Flexible website packages starting at <strong>₹10,000</strong> up to full custom web
+              applications at <strong>₹40,000</strong>, alongside precision residential &amp;
+              commercial building floor plans at <strong>₹10/sq.ft</strong>.
             </p>
             <div className="hero-cta">
-              <a href="#booking" className="btn btn-primary">Book Your Order</a>
+              <a href="#services" className="btn btn-primary">Compare 4 Website Plans</a>
               <a
                 href="https://wa.me/917765895851?text=Hello%20Let's%20Develop,%20I%20would%20like%20to%20book%20a%20service."
                 target="_blank"
@@ -1173,8 +1316,8 @@ export default function App() {
             </div>
             <div className="hero-stats">
               <div>
-                <strong>₹39,999 Website</strong>
-                <span>7 Days + 12 Festival Theme Updates/Yr</span>
+                <strong>Websites from ₹10,000</strong>
+                <span>4 Tiers: ₹10k • ₹18k • ₹28k • ₹40k</span>
               </div>
               <div>
                 <strong>₹10 / Sq.Ft</strong>
@@ -1197,11 +1340,12 @@ export default function App() {
               </div>
               <div className="panel-body">
                 <div className="preview-box web-box">
-                  <span className="tag">Active &bull; 7 Days Delivery</span>
-                  <h4>Website Development &mdash; ₹39,999</h4>
+                  <span className="tag">4 Flexible Tiers &bull; 3 to 7 Days</span>
+                  <h4>Website Development &mdash; ₹10,000 to ₹40,000</h4>
                   <p>
-                    Professional business &amp; custom websites with up to 12 complimentary
-                    festival-based theme/visual updates within 1 year.
+                    Start at <strong>₹10,000</strong> (Basic), upgrade to{' '}
+                    <strong>₹18,000</strong> (Standard) or <strong>₹28,000</strong> (Booking), or
+                    get everything at <strong>₹40,000</strong> (Complete Pro + 12 festival updates).
                   </p>
                 </div>
                 <div className="preview-box civil-box">
@@ -1221,78 +1365,199 @@ export default function App() {
         </div>
       </section>
 
-      {/* Services Section */}
+      {/* Services & 4-Tier Website Packages Section */}
       <section id="services" className="section">
         <div className="container">
           <div className="section-header">
-            <span className="section-tag">Core Services</span>
-            <h2>Technology &amp; Architectural Design Solutions</h2>
+            <span className="section-tag">1. Website Development Packages</span>
+            <h2>Choose a Website Plan That Fits Your Stage</h2>
             <p>
-              Focused engineering and architectural design with transparent pricing and dependable
-              turnaround times.
+              Start lean at ₹10,000 or unlock online bookings, customer login, admin dashboards, and
+              12 annual festival updates at ₹40,000. Upgrade anytime within 60 days by paying only
+              the balance difference.
             </p>
           </div>
 
-          <div className="services-grid-2">
-            <article className="service-card featured">
-              <div className="card-badge">7 Days Delivery</div>
-              <div className="service-icon web-icon">&lt;/&gt;</div>
-              <h3>1. Website Development</h3>
-              <div className="price-tag">
-                ₹39,999 <span>/ complete website</span>
-              </div>
-              <p className="service-desc">
-                Professional business websites, custom websites, responsive designs, and web
-                applications built for reliability and performance.
-              </p>
-              <ul className="feature-list">
-                <li><strong>Delivery Time:</strong> 7 Days</li>
-                <li>
-                  <strong>Included Annual Updates:</strong> {FESTIVAL_UPDATES_POLICY}{' '}
-                  <em>(Theme/visual updates only; new features or structural changes are billed separately.)</em>
-                </li>
-                <li>
-                  <strong>Includes:</strong> Custom responsive layout, domain setup assistance, and
-                  secure booking integration
-                </li>
-              </ul>
-              <button
-                type="button"
-                className="btn btn-primary btn-full select-plan-btn"
-                onClick={() => handleSelectPlan('web')}
+          {/* 4-Tier Website Pricing Cards */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+              gap: 20,
+              marginBottom: 32
+            }}
+          >
+            {WEB_TIER_LIST.map((tier, idx) => (
+              <article
+                key={tier.id}
+                className={`service-card ${tier.popular ? 'featured' : ''}`}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  border: tier.popular ? '2px solid #1d63ed' : undefined,
+                  position: 'relative'
+                }}
               >
-                Book Website Development (₹39,999)
-              </button>
-            </article>
+                <div>
+                  <div
+                    className="card-badge"
+                    style={
+                      tier.popular
+                        ? { background: '#1d63ed', color: '#ffffff' }
+                        : undefined
+                    }
+                  >
+                    {tier.badge}
+                  </div>
+                  <div className="service-icon web-icon">&lt;/&gt;</div>
+                  <h3>
+                    {idx + 1}. {tier.name}
+                  </h3>
+                  <div className="price-tag">
+                    {formatINR(tier.price)} <span>/ one-time</span>
+                  </div>
+                  <p className="service-desc">{tier.summary}</p>
+                  <ul className="feature-list">
+                    {tier.features.map(item => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
 
-            <article className="service-card featured civil-border">
-              <div className="card-badge civil-badge">7 Days Delivery</div>
-              <div className="service-icon civil-icon">&#9635;</div>
-              <h3>2. Architectural Floor Plan Design</h3>
-              <div className="price-tag civil-price">
-                ₹10 <span>/ sq.ft</span>
-              </div>
-              <p className="service-desc">
-                Residential and commercial building floor plans crafted with civil engineering
-                precision, space optimization, and structural clarity.
-              </p>
-              <ul className="feature-list">
-                <li><strong>Delivery Time:</strong> 7 Days</li>
-                <li><strong>Pricing Model:</strong> Flat ₹10 per sq.ft based on building area</li>
-                <li>
-                  <strong>Includes:</strong> Residential &amp; commercial floor layouts with
-                  accurate dimensions
-                </li>
-              </ul>
-              <button
-                type="button"
-                className="btn btn-civil btn-full select-plan-btn"
-                onClick={() => handleSelectPlan('floorplan')}
-              >
-                Calculate Sq.Ft &amp; Book Floor Plan
-              </button>
-            </article>
+                <button
+                  type="button"
+                  className={`btn ${tier.popular ? 'btn-primary' : 'btn-outline'} btn-full select-plan-btn`}
+                  style={{ marginTop: 16 }}
+                  onClick={() => handleSelectPlan('web', tier.id)}
+                >
+                  Select {tier.name} ({formatINR(tier.price)})
+                </button>
+              </article>
+            ))}
           </div>
+
+          {/* Side-by-Side Feature Comparison Table */}
+          <div
+            style={{
+              overflowX: 'auto',
+              background: '#ffffff',
+              border: '1px solid #e2e8f0',
+              borderRadius: 12,
+              marginBottom: 36
+            }}
+          >
+            <table
+              style={{
+                width: '100%',
+                borderCollapse: 'collapse',
+                fontSize: '0.92rem',
+                minWidth: 680
+              }}
+            >
+              <thead>
+                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                  <th style={{ padding: '12px 14px', textAlign: 'left' }}>Feature</th>
+                  {WEB_TIER_LIST.map(t => (
+                    <th
+                      key={t.id}
+                      style={{
+                        padding: '12px 14px',
+                        textAlign: 'left',
+                        color: t.popular ? '#1d63ed' : '#0f172a'
+                      }}
+                    >
+                      {t.name} ({formatINR(t.price)})
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Delivery Time</td>
+                  {WEB_TIER_LIST.map(t => (
+                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                      {t.deliveryDays} Days
+                    </td>
+                  ))}
+                </tr>
+                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Pages / Scale</td>
+                  {WEB_TIER_LIST.map(t => (
+                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                      {t.pages}
+                    </td>
+                  ))}
+                </tr>
+                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Catalogue / Gallery</td>
+                  {WEB_TIER_LIST.map(t => (
+                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                      {t.catalogue}
+                    </td>
+                  ))}
+                </tr>
+                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Forms &amp; Payments</td>
+                  {WEB_TIER_LIST.map(t => (
+                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                      {t.formsPayments}
+                    </td>
+                  ))}
+                </tr>
+                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Admin Dashboard</td>
+                  {WEB_TIER_LIST.map(t => (
+                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                      {t.adminPortal}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>
+                    Festival Theme Updates (1 Yr)
+                  </td>
+                  {WEB_TIER_LIST.map(t => (
+                    <td key={t.id} style={{ padding: '10px 14px' }}>
+                      {t.festivalUpdates > 0
+                        ? `${t.festivalUpdates} Festivals Included`
+                        : '0 (Paid Add-on)'}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* Architectural Floor Plan Card */}
+          <article className="service-card featured civil-border">
+            <div className="card-badge civil-badge">7 Days Delivery</div>
+            <div className="service-icon civil-icon">&#9635;</div>
+            <h3>2. Architectural Floor Plan Design</h3>
+            <div className="price-tag civil-price">
+              ₹10 <span>/ sq.ft</span>
+            </div>
+            <p className="service-desc">
+              Residential and commercial building floor plans crafted with civil engineering
+              precision, space optimization, and structural clarity. Can be booked standalone or
+              bundled with any of the 4 Website tiers above.
+            </p>
+            <ul className="feature-list">
+              <li><strong>Delivery Time:</strong> 7 Days</li>
+              <li><strong>Pricing Model:</strong> Flat ₹10 per sq.ft based on building area</li>
+              <li>
+                <strong>Includes:</strong> Residential &amp; commercial floor layouts with accurate
+                dimensions
+              </li>
+            </ul>
+            <button
+              type="button"
+              className="btn btn-civil btn-full select-plan-btn"
+              onClick={() => handleSelectPlan('floorplan')}
+            >
+              Calculate Sq.Ft &amp; Book Floor Plan
+            </button>
+          </article>
 
           <div className="coming-soon-banner">
             <span className="soon-badge">Coming Soon</span>
@@ -1313,14 +1578,18 @@ export default function App() {
               <span className="section-tag">Service Boundaries &amp; Terms</span>
               <h3>What We Will NOT Provide &amp; Key Policies</h3>
               <p>
-                To maintain strict engineering quality and reliable 7-day delivery,{' '}
-                <strong>Let’s Develop</strong> focuses exclusively on software/web development and
-                architectural floor plans.
+                To maintain strict engineering quality and reliable 3-to-7 day delivery across all
+                tiers, <strong>Let’s Develop</strong> focuses exclusively on software/web
+                development and architectural floor plans.
               </p>
               <ul className="feature-list" style={{ marginTop: 14 }}>
                 <li>
-                  <strong>Festival Theme Updates Only:</strong> {FESTIVAL_UPDATES_POLICY} Functional
-                  or feature updates are not included and are quoted separately.
+                  <strong>Tiered Festival Theme Updates:</strong> {FESTIVAL_UPDATES_POLICY}
+                </li>
+                <li>
+                  <strong>60-Day Upgrade Flexibility:</strong> Clients starting on Basic (₹10,000),
+                  Standard (₹18,000), or Growth (₹28,000) can upgrade to a higher tier within 60
+                  days by paying only the balance difference.
                 </li>
                 <li>
                   <strong>Strict No-Refund Policy:</strong> All payments are non-refundable once
@@ -1334,7 +1603,7 @@ export default function App() {
               </ul>
             </div>
             <div className="not-provided-card">
-              <h4>Excluded Services (Not Provided):</h4>
+              <h4>Excluded Services (Not Provided in Any Tier):</h4>
               <ul className="excluded-grid">
                 <li><span>&times;</span> Digital marketing</li>
                 <li><span>&times;</span> Social media management</li>
@@ -1355,8 +1624,8 @@ export default function App() {
             <span className="section-tag">Customer Booking Portal</span>
             <h2>Book Your Website or Architectural Floor Plan</h2>
             <p>
-              Select Website, Floor Plan, or Both—the form options and total price update
-              automatically.
+              Select your Website tier (₹10,000 to ₹40,000), Architectural Floor Plan, or Both—the
+              form options, delivery timeline, and total price update automatically.
             </p>
           </div>
 
@@ -1387,7 +1656,7 @@ export default function App() {
                     onChange={e => setServiceCategory(e.target.value)}
                     required
                   >
-                    <option value="web">Website Development — ₹39,999 (7 Days)</option>
+                    <option value="web">Website Development (₹10,000 – ₹40,000)</option>
                     <option value="floorplan">
                       Architectural Floor Plan Design — ₹10 / sq.ft (7 Days)
                     </option>
@@ -1401,43 +1670,63 @@ export default function App() {
                     type="text"
                     id="turnaroundDisplay"
                     readOnly
-                    value={activeService.turnaround}
+                    value={pricing.turnaround}
                   />
                 </div>
               </div>
 
               {/* Dynamic Website Options */}
               {showWeb && (
-                <div className="form-row">
-                  <div className="form-group">
-                    <label htmlFor="websiteType">Website Category *</label>
-                    <select
-                      id="websiteType"
-                      value={websiteType}
-                      onChange={e => setWebsiteType(e.target.value)}
-                    >
-                      <option value="Business / Corporate Website">
-                        Business / Corporate Website
-                      </option>
-                      <option value="E-Commerce / Product Store">E-Commerce / Product Store</option>
-                      <option value="Custom Web Application">Custom Web Application</option>
-                      <option value="Portfolio / Service Booking Site">
-                        Portfolio / Service Booking Site
-                      </option>
-                    </select>
+                <>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="websiteTier">Select Website Package Tier *</label>
+                      <select
+                        id="websiteTier"
+                        value={websiteTier}
+                        onChange={e => setWebsiteTier(e.target.value)}
+                      >
+                        {WEB_TIER_LIST.map(tier => (
+                          <option key={tier.id} value={tier.id}>
+                            {tier.shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="websiteType">Website Category *</label>
+                      <select
+                        id="websiteType"
+                        value={websiteType}
+                        onChange={e => setWebsiteType(e.target.value)}
+                      >
+                        <option value="Business / Corporate Website">
+                          Business / Corporate Website
+                        </option>
+                        <option value="E-Commerce / Product Store">
+                          E-Commerce / Product Store
+                        </option>
+                        <option value="Custom Web Application">Custom Web Application</option>
+                        <option value="Portfolio / Service Booking Site">
+                          Portfolio / Service Booking Site
+                        </option>
+                      </select>
+                    </div>
                   </div>
+
                   <div className="form-group">
                     <label htmlFor="websiteScope">Desired Domain / Business Name *</label>
                     <input
                       type="text"
                       id="websiteScope"
-                      placeholder="e.g., mybusiness.in - Construction Firm"
+                      placeholder="e.g., mybusiness.in - Furniture Showroom / Construction Firm"
                       value={websiteScope}
                       onChange={e => setWebsiteScope(e.target.value)}
                       required
                     />
                   </div>
-                </div>
+                </>
               )}
 
               {/* Dynamic Floor Plan Options */}
@@ -1559,7 +1848,7 @@ export default function App() {
                 <input
                   type="text"
                   id="projectNotes"
-                  placeholder={activeService.notesPlaceholder}
+                  placeholder={pricing.notesPlaceholder}
                   value={projectNotes}
                   onChange={e => setProjectNotes(e.target.value)}
                 />
@@ -1584,11 +1873,20 @@ export default function App() {
                     required
                   />
                   <span>
-                    I agree to Let&rsquo;s Develop&rsquo;s Terms &amp; Conditions: Website packages
-                    include up to <strong>12 complimentary festival-based theme/visual updates</strong>{' '}
-                    within 1 year (no free feature additions), marketing/SEO services are excluded,
-                    payments are strictly non-refundable once created, and third-party hosting/domain
-                    downtime (e.g., GoDaddy) is handled directly with the hosting vendor.
+                    I agree to Let&rsquo;s Develop&rsquo;s Terms &amp; Conditions:{' '}
+                    {showWeb ? (
+                      <>
+                        Selected package (<strong>{pricing.tier.name}</strong>) includes{' '}
+                        <strong>
+                          {pricing.tier.festivalUpdates} complimentary festival-based theme/visual
+                          updates
+                        </strong>{' '}
+                        within 1 year (visual adjustments only; no free feature additions),{' '}
+                      </>
+                    ) : null}
+                    marketing/SEO services are excluded, payments are strictly non-refundable once
+                    created, and third-party hosting/domain downtime (e.g., GoDaddy) is handled
+                    directly with the hosting vendor.
                   </span>
                 </label>
               </div>
@@ -1607,7 +1905,7 @@ export default function App() {
             <aside className="booking-sidebar">
               <div className="info-card">
                 <h4>Direct Contact</h4>
-                <p>Call or message us directly on WhatsApp to discuss your project.</p>
+                <p>Call or message us directly on WhatsApp to discuss which package fits best.</p>
                 <div className="contact-pills">
                   <a href="tel:+919399375483" className="pill-link">
                     <strong>Calling Number:</strong> +91 93993 75483
@@ -1627,9 +1925,9 @@ export default function App() {
                 <h4>Order Process</h4>
                 <ol className="steps-list">
                   <li><strong>Login:</strong> Enter your phone number &amp; verify via Email OTP.</li>
-                  <li><strong>Select Option:</strong> Choose Website, Floor Plan, or Both.</li>
+                  <li><strong>Pick Package:</strong> Choose Basic, Standard, Growth, Pro, or Floor Plan.</li>
                   <li><strong>Pay Online:</strong> Complete payment via Direct UPI or Razorpay.</li>
-                  <li><strong>Reliable Delivery:</strong> Website in 7 days; Floor Plan in 7 days.</li>
+                  <li><strong>Fast Delivery:</strong> 3–7 days depending on selected tier.</li>
                 </ol>
               </div>
             </aside>
@@ -1720,7 +2018,8 @@ export default function App() {
             </a>
             <p className="footer-desc">
               Let’s Develop &mdash; Technology &amp; Architectural Design Solutions. Professional
-              business websites, web applications, and residential/commercial floor plans.
+              business websites (₹10,000 – ₹40,000), web applications, and residential/commercial
+              floor plans (₹10/sq.ft).
             </p>
           </div>
 
@@ -1751,7 +2050,7 @@ export default function App() {
           <div>
             <h4>Quick Links</h4>
             <ul className="footer-links">
-              <li><a href="#services">Website Development (₹39,999)</a></li>
+              <li><a href="#services">Website Packages (₹10k – ₹40k)</a></li>
               <li><a href="#services">Floor Plan Design (₹10/sq.ft)</a></li>
               <li><a href="#exclusions">Policies &amp; Terms</a></li>
               <li><a href="#booking">Book an Order</a></li>
@@ -2079,7 +2378,7 @@ export default function App() {
                 <p style={{ color: '#475569' }}>Loading your orders...</p>
               ) : orders.length === 0 ? (
                 <p style={{ color: '#475569' }}>
-                  No bookings found for your account yet. Select Website Development, Architectural
+                  No bookings found for your account yet. Select a Website package, Architectural
                   Floor Plan Design, or Both to create your first order.
                 </p>
               ) : (
@@ -2105,8 +2404,7 @@ export default function App() {
                       </p>
                       {order.webDetails && (
                         <p style={{ fontSize: '0.88rem', color: '#1d63ed' }}>
-                          <strong>Website:</strong> {order.webDetails} (7 Days + 12 Festival Theme
-                          Updates/Yr)
+                          <strong>Website:</strong> {order.webDetails} ({order.turnaround})
                         </p>
                       )}
                       {order.floorPlanDetails && (
@@ -2140,7 +2438,7 @@ export default function App() {
                           className="btn btn-primary btn-sm"
                           onClick={() => openEditOrderModal(order)}
                         >
-                          Edit / Update Order
+                          Edit / Upgrade Order
                         </button>
                         <button
                           type="button"
@@ -2175,10 +2473,10 @@ export default function App() {
             >
               &times;
             </button>
-            <h3>Update Order &mdash; {editingOrder.orderNumber}</h3>
+            <h3>Update / Upgrade Order &mdash; {editingOrder.orderNumber}</h3>
             <p className="modal-sub">
-              Modify your service type, website details, floor plan area/dimensions, or start date.
-              Your price and delivery date recalculate automatically.
+              Upgrade your website tier, modify website details, adjust floor plan area/dimensions,
+              or update start date. Your price and delivery date recalculate automatically.
             </p>
 
             <form onSubmit={handleSaveOrderUpdate}>
@@ -2191,7 +2489,7 @@ export default function App() {
                     onChange={e => setEditCategory(e.target.value)}
                     required
                   >
-                    <option value="web">Website Development — ₹39,999 (7 Days)</option>
+                    <option value="web">Website Development (₹10,000 – ₹40,000)</option>
                     <option value="floorplan">
                       Architectural Floor Plan Design — ₹10 / sq.ft (7 Days)
                     </option>
@@ -2212,24 +2510,44 @@ export default function App() {
               </div>
 
               {editShowWeb && (
-                <div className="form-row">
-                  <div className="form-group">
-                    <label htmlFor="editWebsiteType">Website Category *</label>
-                    <select
-                      id="editWebsiteType"
-                      value={editWebsiteType}
-                      onChange={e => setEditWebsiteType(e.target.value)}
-                    >
-                      <option value="Business / Corporate Website">
-                        Business / Corporate Website
-                      </option>
-                      <option value="E-Commerce / Product Store">E-Commerce / Product Store</option>
-                      <option value="Custom Web Application">Custom Web Application</option>
-                      <option value="Portfolio / Service Booking Site">
-                        Portfolio / Service Booking Site
-                      </option>
-                    </select>
+                <>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="editWebsiteTier">Website Package Tier *</label>
+                      <select
+                        id="editWebsiteTier"
+                        value={editWebsiteTier}
+                        onChange={e => setEditWebsiteTier(e.target.value)}
+                      >
+                        {WEB_TIER_LIST.map(tier => (
+                          <option key={tier.id} value={tier.id}>
+                            {tier.shortLabel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="editWebsiteType">Website Category *</label>
+                      <select
+                        id="editWebsiteType"
+                        value={editWebsiteType}
+                        onChange={e => setEditWebsiteType(e.target.value)}
+                      >
+                        <option value="Business / Corporate Website">
+                          Business / Corporate Website
+                        </option>
+                        <option value="E-Commerce / Product Store">
+                          E-Commerce / Product Store
+                        </option>
+                        <option value="Custom Web Application">Custom Web Application</option>
+                        <option value="Portfolio / Service Booking Site">
+                          Portfolio / Service Booking Site
+                        </option>
+                      </select>
+                    </div>
                   </div>
+
                   <div className="form-group">
                     <label htmlFor="editWebsiteScope">Desired Domain / Business Name *</label>
                     <input
@@ -2241,7 +2559,7 @@ export default function App() {
                       required
                     />
                   </div>
-                </div>
+                </>
               )}
 
               {editShowFloorPlan && (
@@ -2298,7 +2616,7 @@ export default function App() {
                 <input
                   type="text"
                   id="editNotes"
-                  placeholder={editPricing.service.notesPlaceholder}
+                  placeholder={editPricing.notesPlaceholder}
                   value={editNotes}
                   onChange={e => setEditNotes(e.target.value)}
                 />
