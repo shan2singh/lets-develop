@@ -38,6 +38,12 @@ const CONFIG = {
 const FLOORPLAN_RATE_PER_SQFT = 10;
 const FLOORPLAN_DELIVERY_DAYS = 7;
 
+const VASTU_OPTIONS = [
+  '100% Vastu-Compliant Floor Map (Included)',
+  'Flexible Vastu + Modern Space Optimization',
+  'Modern Layout Only (No Vastu Restriction)'
+];
+
 const WEB_TIERS = {
   basic: {
     id: 'basic',
@@ -202,10 +208,10 @@ function escapeHtml(str) {
 
 function getNotesPlaceholder(category) {
   if (category === 'floorplan') {
-    return 'Vastu preferences, room count (e.g., 3BHK), parking, setbacks, etc.';
+    return 'Vastu room placements (pooja room, kitchen, master bedroom), 3BHK/4BHK, parking, setbacks, etc.';
   }
   if (category === 'both') {
-    return 'Website pages/features AND floor plan room count, Vastu preferences, etc.';
+    return 'Website pages/features AND Vastu floor map room count, parking, setbacks, etc.';
   }
   return 'Pages/features needed, reference websites, color preferences, etc.';
 }
@@ -239,11 +245,11 @@ function calculateServicePricing(category, webTierKey, areaSqftInput) {
   const floorPlanCost = area * FLOORPLAN_RATE_PER_SQFT;
 
   if (category === 'floorplan') {
-    const turnaround = `${FLOORPLAN_DELIVERY_DAYS} Days Delivery`;
+    const turnaround = `${FLOORPLAN_DELIVERY_DAYS} Days Delivery (Vastu-Compliant Floor Map)`;
     return {
       category: 'floorplan',
       tier: null,
-      serviceName: 'Architectural Floor Plan Design',
+      serviceName: 'Vastu-Compliant Architectural Floor Plan Design',
       deliveryDays: FLOORPLAN_DELIVERY_DAYS,
       turnaround,
       notesPlaceholder: getNotesPlaceholder('floorplan'),
@@ -260,13 +266,13 @@ function calculateServicePricing(category, webTierKey, areaSqftInput) {
     tier.festivalUpdates > 0
       ? ` + ${tier.festivalUpdates} Festival Updates (1 Yr)`
       : '';
-  const turnaround = `${deliveryDays} Days Delivery (Website + Floor Plan)${festivalNote}`;
+  const turnaround = `${deliveryDays} Days Delivery (Website + Vastu Floor Map)${festivalNote}`;
   const total = tier.price + floorPlanCost;
 
   return {
     category: 'both',
     tier,
-    serviceName: `Website (${tier.name}) + Architectural Floor Plan`,
+    serviceName: `Website (${tier.name}) + Vastu Floor Plan`,
     deliveryDays,
     turnaround,
     notesPlaceholder: getNotesPlaceholder('both'),
@@ -274,7 +280,7 @@ function calculateServicePricing(category, webTierKey, areaSqftInput) {
     webCost: tier.price,
     floorPlanCost,
     total,
-    formulaLabel: `${tier.name} (${formatINR(tier.price)}) + Floor Plan (${area.toLocaleString('en-IN')} sq.ft × ₹${FLOORPLAN_RATE_PER_SQFT} = ${formatINR(floorPlanCost)})`
+    formulaLabel: `${tier.name} (${formatINR(tier.price)}) + Vastu Floor Map (${area.toLocaleString('en-IN')} sq.ft × ₹${FLOORPLAN_RATE_PER_SQFT} = ${formatINR(floorPlanCost)})`
   };
 }
 
@@ -319,6 +325,7 @@ function extractOrderEditDefaults(order) {
     websiteType,
     websiteScope,
     buildingType,
+    vastuPreference: order.vastuPreference || VASTU_OPTIONS[0],
     plotAreaSqft: order.areaSqft || 1000,
     floorPlanScope,
     startDate: order.startDate || getTomorrowDate(),
@@ -330,6 +337,14 @@ function extractOrderEditDefaults(order) {
 // MAIN COMPONENT
 // ============================================================================
 export default function App() {
+  // Active service tab ('web' | 'floorplan')
+  const [activeServiceTab, setActiveServiceTab] = useState(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#floor-maps') {
+      return 'floorplan';
+    }
+    return 'web';
+  });
+
   // Mobile menu & modal visibility
   const [navOpen, setNavOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -360,6 +375,7 @@ export default function App() {
   const [websiteType, setWebsiteType] = useState('Business / Corporate Website');
   const [websiteScope, setWebsiteScope] = useState('');
   const [buildingType, setBuildingType] = useState('Residential Building');
+  const [vastuPreference, setVastuPreference] = useState(VASTU_OPTIONS[0]);
   const [plotAreaSqft, setPlotAreaSqft] = useState(1000);
   const [floorPlanScope, setFloorPlanScope] = useState('');
   const [clientName, setClientName] = useState('');
@@ -384,6 +400,7 @@ export default function App() {
   const [editWebsiteType, setEditWebsiteType] = useState('Business / Corporate Website');
   const [editWebsiteScope, setEditWebsiteScope] = useState('');
   const [editBuildingType, setEditBuildingType] = useState('Residential Building');
+  const [editVastuPreference, setEditVastuPreference] = useState(VASTU_OPTIONS[0]);
   const [editPlotAreaSqft, setEditPlotAreaSqft] = useState(1000);
   const [editFloorPlanScope, setEditFloorPlanScope] = useState('');
   const [editStartDate, setEditStartDate] = useState(getTomorrowDate);
@@ -413,6 +430,19 @@ export default function App() {
     link.href = `data:image/svg+xml,${encodeURIComponent(svgIcon)}`;
   }, []);
 
+  // Keep active tab synced with browser hash navigation (#website-development / #floor-maps)
+  useEffect(() => {
+    const syncTabFromHash = () => {
+      if (window.location.hash === '#floor-maps') {
+        setActiveServiceTab('floorplan');
+      } else if (window.location.hash === '#website-development') {
+        setActiveServiceTab('web');
+      }
+    };
+    window.addEventListener('hashchange', syncTabFromHash);
+    return () => window.removeEventListener('hashchange', syncTabFromHash);
+  }, []);
+
   // Sync user details into booking form on login
   useEffect(() => {
     if (currentUser) {
@@ -435,6 +465,24 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  // --------------------------------------------------------------------------
+  // Tab Navigation Helper (Redirects to Website Development or Floor Maps Tab)
+  // --------------------------------------------------------------------------
+  const navigateToServiceTab = (tab, shouldScroll = true) => {
+    setActiveServiceTab(tab);
+    setNavOpen(false);
+
+    const targetHash = tab === 'floorplan' ? '#floor-maps' : '#website-development';
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', targetHash);
+    }
+
+    if (shouldScroll) {
+      const el = document.getElementById('services');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
 
   // --------------------------------------------------------------------------
   // Dynamic Price Calculation (New Booking & Order Update)
@@ -747,6 +795,7 @@ export default function App() {
     setEditWebsiteType(defaults.websiteType);
     setEditWebsiteScope(defaults.websiteScope);
     setEditBuildingType(defaults.buildingType);
+    setEditVastuPreference(defaults.vastuPreference);
     setEditPlotAreaSqft(defaults.plotAreaSqft);
     setEditFloorPlanScope(defaults.floorPlanScope);
     setEditStartDate(defaults.startDate);
@@ -778,7 +827,7 @@ export default function App() {
       : null;
 
     const updatedFloorPlanDetails = editShowFloorPlan
-      ? `${editBuildingType} (${editPricing.area.toLocaleString('en-IN')} sq.ft) — ${editFloorPlanScope.trim()}`
+      ? `${editBuildingType} (${editPricing.area.toLocaleString('en-IN')} sq.ft | ${editVastuPreference}) — ${editFloorPlanScope.trim()}`
       : null;
 
     let updatedPaidAmount = editAlreadyPaid;
@@ -816,6 +865,7 @@ export default function App() {
       websiteScope: editShowWeb ? editWebsiteScope.trim() : null,
       webDetails: updatedWebDetails,
       buildingType: editShowFloorPlan ? editBuildingType : null,
+      vastuPreference: editShowFloorPlan ? editVastuPreference : null,
       floorPlanScope: editShowFloorPlan ? editFloorPlanScope.trim() : null,
       floorPlanDetails: updatedFloorPlanDetails,
       areaSqft: editPricing.area,
@@ -859,7 +909,7 @@ export default function App() {
         `Order Number: ${refreshedOrder.orderNumber}`,
         `Updated Service: ${refreshedOrder.serviceName}`,
         refreshedOrder.webDetails ? `Website: ${refreshedOrder.webDetails}` : null,
-        refreshedOrder.floorPlanDetails ? `Floor Plan: ${refreshedOrder.floorPlanDetails}` : null,
+        refreshedOrder.floorPlanDetails ? `Floor Map: ${refreshedOrder.floorPlanDetails}` : null,
         `Updated Total Price: ${formatINR(refreshedOrder.price)}`,
         `Already Paid: ${formatINR(refreshedOrder.paidAmount)}`,
         refreshedOrder.balanceDue > 0
@@ -932,7 +982,7 @@ export default function App() {
   <div class="header">
     <div>
       <div class="brand">Let&rsquo;s Develop</div>
-      <div style="font-size:13px;color:#475569;">Technology &amp; Architectural Design Solutions</div>
+      <div style="font-size:13px;color:#475569;">Technology &amp; Vastu Architectural Design Solutions</div>
       <div style="font-size:12px;color:#64748b;">Punpun, Patna - 804453 | +91 93993 75483 | shantanu001111@gmail.com</div>
     </div>
     <div class="meta">
@@ -972,7 +1022,7 @@ export default function App() {
         <td>
           <div><strong>${escapeHtml(order.serviceName)}</strong></div>
           ${order.webDetails ? `<div style="font-size:13px;color:#1d63ed;">Website: ${escapeHtml(order.webDetails)}</div>` : ''}
-          ${order.floorPlanDetails ? `<div style="font-size:13px;color:#0d9488;">Floor Plan: ${escapeHtml(order.floorPlanDetails)}</div>` : ''}
+          ${order.floorPlanDetails ? `<div style="font-size:13px;color:#0d9488;">Floor Map: ${escapeHtml(order.floorPlanDetails)}</div>` : ''}
           ${order.notes ? `<div style="font-size:13px;color:#475569;">Notes: ${escapeHtml(order.notes)}</div>` : ''}
         </td>
         <td>${escapeHtml(order.turnaround || '7 Days Delivery')}</td>
@@ -999,10 +1049,11 @@ export default function App() {
 
   <div class="terms">
     <strong>Terms &amp; Conditions Summary:</strong>
-    (1) Complimentary festival theme/visual updates within 1 year apply per selected tier (Basic: 0, Standard: 4, Growth: 8, Complete Pro: 12; visual adjustments only, no free feature or structural additions).
-    (2) Digital marketing, SEO, social media management, paid ads, and lead generation are not provided.
-    (3) All payments are strictly non-refundable once development begins or the deliverable is created.
-    (4) Third-party domain, hosting, and server downtime (e.g., GoDaddy, Hostinger, etc.) must be resolved directly with the respective vendor.
+    (1) Website packages include complimentary festival theme/visual updates within 1 year per selected tier (Basic: 0, Standard: 4, Growth: 8, Complete Pro: 12; visual adjustments only).
+    (2) Vastu-compliant Architectural Floor Maps are one-time design deliverables (₹10/sq.ft, 7 days delivery) with no ongoing updates.
+    (3) Digital marketing, SEO, social media management, paid ads, and lead generation are not provided.
+    (4) All payments are strictly non-refundable once development or drafting begins.
+    (5) Third-party domain, hosting, and server downtime (e.g., GoDaddy, Hostinger) must be resolved directly with the respective vendor.
     Subject to Patna, Bihar jurisdiction.
   </div>
 
@@ -1061,7 +1112,7 @@ export default function App() {
       : null;
 
     const floorPlanDetails = showFloorPlan
-      ? `${buildingType} (${pricing.area.toLocaleString('en-IN')} sq.ft) — ${floorPlanScope.trim()}`
+      ? `${buildingType} (${pricing.area.toLocaleString('en-IN')} sq.ft | ${vastuPreference}) — ${floorPlanScope.trim()}`
       : null;
 
     const cleanPhone = normalizePhone(clientPhone);
@@ -1090,6 +1141,7 @@ export default function App() {
       websiteScope: showWeb ? websiteScope.trim() : null,
       webDetails,
       buildingType: showFloorPlan ? buildingType : null,
+      vastuPreference: showFloorPlan ? vastuPreference : null,
       floorPlanScope: showFloorPlan ? floorPlanScope.trim() : null,
       floorPlanDetails,
       areaSqft: pricing.area,
@@ -1150,7 +1202,7 @@ export default function App() {
       `Order Number: ${completedOrder.orderNumber}`,
       `Service: ${completedOrder.serviceName}`,
       completedOrder.webDetails ? `Website: ${completedOrder.webDetails}` : null,
-      completedOrder.floorPlanDetails ? `Floor Plan: ${completedOrder.floorPlanDetails}` : null,
+      completedOrder.floorPlanDetails ? `Floor Map: ${completedOrder.floorPlanDetails}` : null,
       `Price: ${formatINR(completedOrder.price)}`,
       `Order Date: ${completedOrder.orderDate}`,
       `Expected Delivery: ${completedOrder.expectedDeliveryDate}`,
@@ -1248,7 +1300,30 @@ export default function App() {
           </a>
 
           <nav className={`nav-links ${navOpen ? 'open' : ''}`} id="navLinks">
-            <a href="#services" onClick={() => setNavOpen(false)}>Packages &amp; Pricing</a>
+            <button
+              type="button"
+              className="nav-link-btn"
+              style={
+                activeServiceTab === 'web'
+                  ? { color: '#1d63ed', fontWeight: 700 }
+                  : undefined
+              }
+              onClick={() => navigateToServiceTab('web')}
+            >
+              Website Development
+            </button>
+            <button
+              type="button"
+              className="nav-link-btn"
+              style={
+                activeServiceTab === 'floorplan'
+                  ? { color: '#0d9488', fontWeight: 700 }
+                  : undefined
+              }
+              onClick={() => navigateToServiceTab('floorplan')}
+            >
+              Floor Maps (Vastu)
+            </button>
             <a href="#exclusions" onClick={() => setNavOpen(false)}>Policies &amp; Terms</a>
             <a href="#booking" onClick={() => setNavOpen(false)}>Book Order</a>
             <a href="#team" onClick={() => setNavOpen(false)}>Our Team</a>
@@ -1292,16 +1367,30 @@ export default function App() {
         <div className="container hero-grid">
           <div className="hero-content">
             <div className="badge">
-              Let’s Develop &mdash; Technology &amp; Architectural Design Solutions
+              Let’s Develop &mdash; Website Development &amp; Vastu Architectural Floor Maps
             </div>
-            <h1>We Build Your Digital &amp; Architectural Design Ideas.</h1>
+            <h1>We Build Your Digital &amp; Vastu Architectural Design Ideas.</h1>
             <p>
               Flexible website packages starting at <strong>₹10,000</strong> up to full custom web
               applications at <strong>₹40,000</strong>, alongside precision residential &amp;
-              commercial building floor plans at <strong>₹10/sq.ft</strong>.
+              commercial <strong>floor maps designed according to Vastu</strong> at{' '}
+              <strong>₹10/sq.ft</strong>.
             </p>
             <div className="hero-cta">
-              <a href="#services" className="btn btn-primary">Compare 4 Website Plans</a>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => navigateToServiceTab('web')}
+              >
+                Website Development
+              </button>
+              <button
+                type="button"
+                className="btn btn-civil"
+                onClick={() => navigateToServiceTab('floorplan')}
+              >
+                Vastu Floor Maps (₹10/sq.ft)
+              </button>
               <a
                 href="https://wa.me/917765895851?text=Hello%20Let's%20Develop,%20I%20would%20like%20to%20book%20a%20service."
                 target="_blank"
@@ -1320,8 +1409,8 @@ export default function App() {
                 <span>4 Tiers: ₹10k • ₹18k • ₹28k • ₹40k</span>
               </div>
               <div>
-                <strong>₹10 / Sq.Ft</strong>
-                <span>Floor Plans in 7 Days</span>
+                <strong>Vastu Floor Maps • ₹10/Sq.Ft</strong>
+                <span>According to Vastu • 7 Days Delivery</span>
               </div>
               <div>
                 <strong>Mobile Apps</strong>
@@ -1339,8 +1428,17 @@ export default function App() {
                 <span className="panel-title">lets-develop // solutions-hub</span>
               </div>
               <div className="panel-body">
-                <div className="preview-box web-box">
-                  <span className="tag">4 Flexible Tiers &bull; 3 to 7 Days</span>
+                <div
+                  className="preview-box web-box"
+                  role="button"
+                  tabIndex={0}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => navigateToServiceTab('web')}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') navigateToServiceTab('web');
+                  }}
+                >
+                  <span className="tag">Click to Open Tab &bull; 3 to 7 Days</span>
                   <h4>Website Development &mdash; ₹10,000 to ₹40,000</h4>
                   <p>
                     Start at <strong>₹10,000</strong> (Basic), upgrade to{' '}
@@ -1348,11 +1446,21 @@ export default function App() {
                     get everything at <strong>₹40,000</strong> (Complete Pro + 12 festival updates).
                   </p>
                 </div>
-                <div className="preview-box civil-box">
-                  <span className="tag civil">Active &bull; 7 Days Delivery</span>
-                  <h4>Architectural Floor Plan Design &mdash; ₹10/sq.ft</h4>
+                <div
+                  className="preview-box civil-box"
+                  role="button"
+                  tabIndex={0}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => navigateToServiceTab('floorplan')}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') navigateToServiceTab('floorplan');
+                  }}
+                >
+                  <span className="tag civil">Click to Open Tab &bull; Vastu Compliant</span>
+                  <h4>Vastu Architectural Floor Maps &mdash; ₹10/sq.ft</h4>
                   <p>
-                    Residential and commercial building plans priced cleanly at ₹10 per sq.ft.
+                    Residential and commercial floor maps designed strictly{' '}
+                    <strong>according to Vastu Shastra</strong> with civil engineering precision.
                   </p>
                 </div>
                 <div className="coming-soon-strip">
@@ -1365,261 +1473,429 @@ export default function App() {
         </div>
       </section>
 
-      {/* Services & 4-Tier Website Packages Section */}
+      {/* Services Section — Tab-Wise View (Website Development | Vastu Floor Maps) */}
       <section id="services" className="section">
         <div className="container">
-          <div className="section-header">
-            <span className="section-tag">1. Website Development Packages</span>
-            <h2>Choose a Website Plan That Fits Your Stage</h2>
-            <p>
-              Click any plan card below to highlight and compare its features. Start lean at
-              ₹10,000 or unlock full web-app capabilities at ₹40,000.
-            </p>
-          </div>
-
-          {/* 4-Tier Website Pricing Cards (Dynamic Blue Highlight) */}
+          {/* Tab Bar */}
           <div
+            role="tablist"
+            aria-label="Service Categories"
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
-              gap: 20,
+              display: 'flex',
+              justifyContent: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
               marginBottom: 32
             }}
           >
-            {WEB_TIER_LIST.map((tier, idx) => {
-              const isSelected = websiteTier === tier.id;
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeServiceTab === 'web'}
+              onClick={() => navigateToServiceTab('web', false)}
+              style={{
+                padding: '13px 24px',
+                borderRadius: 10,
+                fontWeight: 700,
+                fontSize: '0.98rem',
+                cursor: 'pointer',
+                border:
+                  activeServiceTab === 'web'
+                    ? '2px solid #1d63ed'
+                    : '1px solid #cbd5e1',
+                background: activeServiceTab === 'web' ? '#1d63ed' : '#ffffff',
+                color: activeServiceTab === 'web' ? '#ffffff' : '#0f172a',
+                boxShadow:
+                  activeServiceTab === 'web'
+                    ? '0 8px 20px rgba(29, 99, 237, 0.22)'
+                    : 'none',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              &lt;/&gt; Website Development (₹10k – ₹40k)
+            </button>
 
-              return (
-                <article
-                  key={tier.id}
-                  onClick={() => {
-                    setServiceCategory('web');
-                    setWebsiteTier(tier.id);
-                  }}
-                  className={`service-card ${isSelected ? 'featured' : ''}`}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeServiceTab === 'floorplan'}
+              onClick={() => navigateToServiceTab('floorplan', false)}
+              style={{
+                padding: '13px 24px',
+                borderRadius: 10,
+                fontWeight: 700,
+                fontSize: '0.98rem',
+                cursor: 'pointer',
+                border:
+                  activeServiceTab === 'floorplan'
+                    ? '2px solid #0d9488'
+                    : '1px solid #cbd5e1',
+                background: activeServiceTab === 'floorplan' ? '#0d9488' : '#ffffff',
+                color: activeServiceTab === 'floorplan' ? '#ffffff' : '#0f172a',
+                boxShadow:
+                  activeServiceTab === 'floorplan'
+                    ? '0 8px 20px rgba(13, 148, 136, 0.22)'
+                    : 'none',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              &#9635; Floor Maps According to Vastu (₹10/sq.ft)
+            </button>
+          </div>
+
+          {/* TAB 1: WEBSITE DEVELOPMENT */}
+          {activeServiceTab === 'web' && (
+            <div id="website-development" role="tabpanel">
+              <div className="section-header">
+                <span className="section-tag">Website Development Packages</span>
+                <h2>Choose a Website Plan That Fits Your Stage</h2>
+                <p>
+                  Click any plan card below to highlight and compare its features. Start lean at
+                  ₹10,000 or unlock full web-app capabilities at ₹40,000.
+                </p>
+              </div>
+
+              {/* 4-Tier Website Pricing Cards (Dynamic Blue Highlight) */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+                  gap: 20,
+                  marginBottom: 32
+                }}
+              >
+                {WEB_TIER_LIST.map((tier, idx) => {
+                  const isSelected = websiteTier === tier.id;
+
+                  return (
+                    <article
+                      key={tier.id}
+                      onClick={() => {
+                        setServiceCategory('web');
+                        setWebsiteTier(tier.id);
+                      }}
+                      className={`service-card ${isSelected ? 'featured' : ''}`}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        border: isSelected ? '2px solid #1d63ed' : '1px solid #e2e8f0',
+                        boxShadow: isSelected
+                          ? '0 10px 26px rgba(29, 99, 237, 0.14)'
+                          : undefined,
+                        cursor: 'pointer',
+                        transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
+                        position: 'relative'
+                      }}
+                    >
+                      <div>
+                        <div
+                          className="card-badge"
+                          style={
+                            isSelected
+                              ? { background: '#1d63ed', color: '#ffffff' }
+                              : undefined
+                          }
+                        >
+                          {tier.badge}
+                        </div>
+                        <div className="service-icon web-icon">&lt;/&gt;</div>
+                        <h3>
+                          {idx + 1}. {tier.name}
+                        </h3>
+                        <div className="price-tag">
+                          {formatINR(tier.price)} <span>/ one-time</span>
+                        </div>
+                        <p className="service-desc">{tier.summary}</p>
+                        <ul className="feature-list">
+                          {tier.features.map(item => (
+                            <li key={item}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <button
+                        type="button"
+                        className={`btn ${isSelected ? 'btn-primary' : 'btn-outline'} btn-full select-plan-btn`}
+                        style={{ marginTop: 16 }}
+                        onClick={e => {
+                          e.stopPropagation();
+                          handleSelectPlan('web', tier.id);
+                        }}
+                      >
+                        {isSelected
+                          ? `Book ${tier.name} (${formatINR(tier.price)})`
+                          : `Select ${tier.name} (${formatINR(tier.price)})`}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {/* Side-by-Side Feature Comparison Table */}
+              <div
+                style={{
+                  overflowX: 'auto',
+                  background: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: 12,
+                  marginBottom: 24
+                }}
+              >
+                <table
                   style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                    fontSize: '0.92rem',
+                    minWidth: 680
+                  }}
+                >
+                  <thead>
+                    <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                      <th style={{ padding: '12px 14px', textAlign: 'left' }}>Feature</th>
+                      {WEB_TIER_LIST.map(t => {
+                        const isColSelected = websiteTier === t.id;
+                        return (
+                          <th
+                            key={t.id}
+                            onClick={() => {
+                              setServiceCategory('web');
+                              setWebsiteTier(t.id);
+                            }}
+                            style={{
+                              padding: '12px 14px',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              background: isColSelected ? '#eff6ff' : undefined,
+                              color: isColSelected ? '#1d63ed' : '#0f172a'
+                            }}
+                          >
+                            {t.name} ({formatINR(t.price)})
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '10px 14px', fontWeight: 600 }}>Delivery Time</td>
+                      {WEB_TIER_LIST.map(t => (
+                        <td
+                          key={t.id}
+                          style={{
+                            padding: '10px 14px',
+                            background: websiteTier === t.id ? '#f8fbff' : undefined
+                          }}
+                        >
+                          {t.deliveryDays} Days
+                        </td>
+                      ))}
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '10px 14px', fontWeight: 600 }}>Pages / Scale</td>
+                      {WEB_TIER_LIST.map(t => (
+                        <td
+                          key={t.id}
+                          style={{
+                            padding: '10px 14px',
+                            background: websiteTier === t.id ? '#f8fbff' : undefined
+                          }}
+                        >
+                          {t.pages}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '10px 14px', fontWeight: 600 }}>Catalogue / Gallery</td>
+                      {WEB_TIER_LIST.map(t => (
+                        <td
+                          key={t.id}
+                          style={{
+                            padding: '10px 14px',
+                            background: websiteTier === t.id ? '#f8fbff' : undefined
+                          }}
+                        >
+                          {t.catalogue}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '10px 14px', fontWeight: 600 }}>Forms &amp; Payments</td>
+                      {WEB_TIER_LIST.map(t => (
+                        <td
+                          key={t.id}
+                          style={{
+                            padding: '10px 14px',
+                            background: websiteTier === t.id ? '#f8fbff' : undefined
+                          }}
+                        >
+                          {t.formsPayments}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '10px 14px', fontWeight: 600 }}>Admin Dashboard</td>
+                      {WEB_TIER_LIST.map(t => (
+                        <td
+                          key={t.id}
+                          style={{
+                            padding: '10px 14px',
+                            background: websiteTier === t.id ? '#f8fbff' : undefined
+                          }}
+                        >
+                          {t.adminPortal}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '10px 14px', fontWeight: 600 }}>
+                        Festival Theme Updates (1 Yr)
+                      </td>
+                      {WEB_TIER_LIST.map(t => (
+                        <td
+                          key={t.id}
+                          style={{
+                            padding: '10px 14px',
+                            background: websiteTier === t.id ? '#f8fbff' : undefined
+                          }}
+                        >
+                          {t.festivalUpdates > 0
+                            ? `${t.festivalUpdates} Festivals Included`
+                            : '0 (Paid Add-on)'}
+                        </td>
+                      ))}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: VASTU ARCHITECTURAL FLOOR MAPS */}
+          {activeServiceTab === 'floorplan' && (
+            <div id="floor-maps" role="tabpanel">
+              <div className="section-header">
+                <span className="section-tag">Vastu Architectural Floor Plan Design</span>
+                <h2>Floor Maps Designed According to Vastu Shastra</h2>
+                <p>
+                  Residential, commercial, and mixed-use building floor maps crafted with civil
+                  engineering precision, structural feasibility, and authentic Vastu alignment—at a
+                  flat rate of ₹10 per sq.ft.
+                </p>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                  gap: 24,
+                  marginBottom: 24
+                }}
+              >
+                <article
+                  className="service-card featured civil-border"
+                  style={{
+                    border: '2px solid #0d9488',
+                    boxShadow: '0 10px 26px rgba(13, 148, 136, 0.14)'
+                  }}
+                >
+                  <div
+                    className="card-badge civil-badge"
+                    style={{ background: '#0d9488', color: '#ffffff' }}
+                  >
+                    Vastu Compliant &bull; 7 Days Delivery
+                  </div>
+                  <div className="service-icon civil-icon">&#9635;</div>
+                  <h3>Architectural Floor Map According to Vastu</h3>
+                  <div className="price-tag civil-price">
+                    ₹10 <span>/ sq.ft (One-Time)</span>
+                  </div>
+                  <p className="service-desc">
+                    Complete 2D dimensioned floor maps for East, West, North, or South-facing plots,
+                    thoughtfully planned according to Vastu Shastra and practical site usability.
+                  </p>
+                  <ul className="feature-list">
+                    <li>
+                      <strong>Floor Map According to Vastu:</strong> Main entrance, kitchen
+                      (Agni corner), pooja room (Ishan/NE), master bedroom (SW), staircase, toilets,
+                      and ventilation planned as per Vastu guidelines
+                    </li>
+                    <li>
+                      <strong>Building Types:</strong> Residential homes (G, G+1, G+2+), commercial
+                      complexes, shops, and mixed-use layouts
+                    </li>
+                    <li>
+                      <strong>Civil Precision:</strong> Accurate room dimensions, wall thicknesses,
+                      setbacks, parking, and natural airflow optimization
+                    </li>
+                    <li>
+                      <strong>Delivery Time:</strong> 7 Days | <strong>Flat Pricing:</strong> ₹10 per
+                      sq.ft (min. 100 sq.ft; one-time deliverable with no recurring charges)
+                    </li>
+                  </ul>
+
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
+                    <button
+                      type="button"
+                      className="btn btn-civil btn-full select-plan-btn"
+                      onClick={() => handleSelectPlan('floorplan')}
+                    >
+                      Calculate Sq.Ft &amp; Book Vastu Floor Map
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-full"
+                      onClick={() => handleSelectPlan('both', websiteTier)}
+                    >
+                      Bundle with Website Package
+                    </button>
+                  </div>
+                </article>
+
+                <article
+                  className="service-card"
+                  style={{
+                    border: '1px solid #e2e8f0',
                     display: 'flex',
                     flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    border: isSelected ? '2px solid #1d63ed' : '1px solid #e2e8f0',
-                    boxShadow: isSelected
-                      ? '0 10px 26px rgba(29, 99, 237, 0.14)'
-                      : undefined,
-                    cursor: 'pointer',
-                    transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
-                    position: 'relative'
+                    justifyContent: 'space-between'
                   }}
                 >
                   <div>
-                    <div
-                      className="card-badge"
-                      style={
-                        isSelected
-                          ? { background: '#1d63ed', color: '#ffffff' }
-                          : undefined
-                      }
-                    >
-                      {tier.badge}
-                    </div>
-                    <div className="service-icon web-icon">&lt;/&gt;</div>
-                    <h3>
-                      {idx + 1}. {tier.name}
-                    </h3>
-                    <div className="price-tag">
-                      {formatINR(tier.price)} <span>/ one-time</span>
-                    </div>
-                    <p className="service-desc">{tier.summary}</p>
+                    <div className="card-badge civil-badge">Vastu Planning Highlights</div>
+                    <h3 style={{ marginTop: 12 }}>What Your Vastu Floor Map Covers</h3>
+                    <p className="service-desc">
+                      Every plot is unique. Share your plot dimensions, road facing direction, and
+                      number of floors—our Civil Engineering Lead designs a balanced Vastu layout
+                      without wasting usable carpet area.
+                    </p>
                     <ul className="feature-list">
-                      {tier.features.map(item => (
-                        <li key={item}>{item}</li>
-                      ))}
+                      <li><strong>Main Entrance &amp; Facing:</strong> Auspicious gate/door placement for North, East, South, or West plots</li>
+                      <li><strong>Kitchen &amp; Pooja Zone:</strong> Vastu-aligned kitchen, dining, and mandir positioning</li>
+                      <li><strong>Bedrooms &amp; Living Area:</strong> Proper zoning for master suite, kids/guest rooms, and living hall</li>
+                      <li><strong>Staircase, Toilets &amp; Ventilation:</strong> Correct directional placement with cross-ventilation &amp; daylight</li>
+                      <li><strong>Custom Option:</strong> Choose 100% Vastu-Compliant, Flexible Vastu, or Modern Non-Vastu in the booking form</li>
                     </ul>
                   </div>
 
-                  <button
-                    type="button"
-                    className={`btn ${isSelected ? 'btn-primary' : 'btn-outline'} btn-full select-plan-btn`}
-                    style={{ marginTop: 16 }}
-                    onClick={e => {
-                      e.stopPropagation();
-                      handleSelectPlan('web', tier.id);
+                  <div
+                    style={{
+                      marginTop: 16,
+                      padding: 14,
+                      background: '#f0fdfa',
+                      border: '1px solid #99f6e4',
+                      borderRadius: 10,
+                      fontSize: '0.9rem',
+                      color: '#115e59'
                     }}
                   >
-                    {isSelected
-                      ? `Book ${tier.name} (${formatINR(tier.price)})`
-                      : `Select ${tier.name} (${formatINR(tier.price)})`}
-                  </button>
+                    <strong>Quick Cost Example:</strong> A 1,200 sq.ft Vastu floor map costs{' '}
+                    <strong>₹12,000</strong> (1,200 × ₹10/sq.ft) with 7-day delivery.
+                  </div>
                 </article>
-              );
-            })}
-          </div>
-
-          {/* Side-by-Side Feature Comparison Table */}
-          <div
-            style={{
-              overflowX: 'auto',
-              background: '#ffffff',
-              border: '1px solid #e2e8f0',
-              borderRadius: 12,
-              marginBottom: 36
-            }}
-          >
-            <table
-              style={{
-                width: '100%',
-                borderCollapse: 'collapse',
-                fontSize: '0.92rem',
-                minWidth: 680
-              }}
-            >
-              <thead>
-                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                  <th style={{ padding: '12px 14px', textAlign: 'left' }}>Feature</th>
-                  {WEB_TIER_LIST.map(t => {
-                    const isColSelected = websiteTier === t.id;
-                    return (
-                      <th
-                        key={t.id}
-                        onClick={() => {
-                          setServiceCategory('web');
-                          setWebsiteTier(t.id);
-                        }}
-                        style={{
-                          padding: '12px 14px',
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                          background: isColSelected ? '#eff6ff' : undefined,
-                          color: isColSelected ? '#1d63ed' : '#0f172a'
-                        }}
-                      >
-                        {t.name} ({formatINR(t.price)})
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Delivery Time</td>
-                  {WEB_TIER_LIST.map(t => (
-                    <td
-                      key={t.id}
-                      style={{
-                        padding: '10px 14px',
-                        background: websiteTier === t.id ? '#f8fbff' : undefined
-                      }}
-                    >
-                      {t.deliveryDays} Days
-                    </td>
-                  ))}
-                </tr>
-                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Pages / Scale</td>
-                  {WEB_TIER_LIST.map(t => (
-                    <td
-                      key={t.id}
-                      style={{
-                        padding: '10px 14px',
-                        background: websiteTier === t.id ? '#f8fbff' : undefined
-                      }}
-                    >
-                      {t.pages}
-                    </td>
-                  ))}
-                </tr>
-                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Catalogue / Gallery</td>
-                  {WEB_TIER_LIST.map(t => (
-                    <td
-                      key={t.id}
-                      style={{
-                        padding: '10px 14px',
-                        background: websiteTier === t.id ? '#f8fbff' : undefined
-                      }}
-                    >
-                      {t.catalogue}
-                    </td>
-                  ))}
-                </tr>
-                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Forms &amp; Payments</td>
-                  {WEB_TIER_LIST.map(t => (
-                    <td
-                      key={t.id}
-                      style={{
-                        padding: '10px 14px',
-                        background: websiteTier === t.id ? '#f8fbff' : undefined
-                      }}
-                    >
-                      {t.formsPayments}
-                    </td>
-                  ))}
-                </tr>
-                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>Admin Dashboard</td>
-                  {WEB_TIER_LIST.map(t => (
-                    <td
-                      key={t.id}
-                      style={{
-                        padding: '10px 14px',
-                        background: websiteTier === t.id ? '#f8fbff' : undefined
-                      }}
-                    >
-                      {t.adminPortal}
-                    </td>
-                  ))}
-                </tr>
-                <tr>
-                  <td style={{ padding: '10px 14px', fontWeight: 600 }}>
-                    Festival Theme Updates (1 Yr)
-                  </td>
-                  {WEB_TIER_LIST.map(t => (
-                    <td
-                      key={t.id}
-                      style={{
-                        padding: '10px 14px',
-                        background: websiteTier === t.id ? '#f8fbff' : undefined
-                      }}
-                    >
-                      {t.festivalUpdates > 0
-                        ? `${t.festivalUpdates} Festivals Included`
-                        : '0 (Paid Add-on)'}
-                    </td>
-                  ))}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* Architectural Floor Plan Card */}
-          <article className="service-card featured civil-border">
-            <div className="card-badge civil-badge">7 Days Delivery</div>
-            <div className="service-icon civil-icon">&#9635;</div>
-            <h3>2. Architectural Floor Plan Design</h3>
-            <div className="price-tag civil-price">
-              ₹10 <span>/ sq.ft</span>
+              </div>
             </div>
-            <p className="service-desc">
-              Residential and commercial building floor plans crafted with civil engineering
-              precision, space optimization, and structural clarity. Can be booked standalone or
-              bundled with any of the 4 Website tiers above.
-            </p>
-            <ul className="feature-list">
-              <li><strong>Delivery Time:</strong> 7 Days</li>
-              <li><strong>Pricing Model:</strong> Flat ₹10 per sq.ft based on building area</li>
-              <li>
-                <strong>Includes:</strong> Residential &amp; commercial floor layouts with accurate
-                dimensions
-              </li>
-            </ul>
-            <button
-              type="button"
-              className="btn btn-civil btn-full select-plan-btn"
-              onClick={() => handleSelectPlan('floorplan')}
-            >
-              Calculate Sq.Ft &amp; Book Floor Plan
-            </button>
-          </article>
+          )}
 
           <div className="coming-soon-banner">
             <span className="soon-badge">Coming Soon</span>
@@ -1642,20 +1918,26 @@ export default function App() {
               <p>
                 To maintain strict engineering quality and reliable 3-to-7 day delivery across all
                 tiers, <strong>Let’s Develop</strong> focuses exclusively on software/web
-                development and architectural floor plans.
+                development and Vastu-compliant architectural floor plans.
               </p>
               <ul className="feature-list" style={{ marginTop: 14 }}>
                 <li>
-                  <strong>Tiered Festival Theme Updates:</strong> {FESTIVAL_UPDATES_POLICY}
+                  <strong>Tiered Festival Theme Updates (Websites Only):</strong>{' '}
+                  {FESTIVAL_UPDATES_POLICY}
                 </li>
                 <li>
-                  <strong>60-Day Upgrade Flexibility:</strong> Clients starting on Basic (₹10,000),
-                  Standard (₹18,000), or Growth (₹28,000) can upgrade to a higher tier within 60
-                  days by paying only the balance difference.
+                  <strong>Floor Maps (One-Time Deliverable):</strong> Vastu-compliant architectural
+                  floor maps are billed once at ₹10/sq.ft with no ongoing updates; major post-approval
+                  redesigns are quoted separately.
+                </li>
+                <li>
+                  <strong>60-Day Upgrade Flexibility (Websites):</strong> Clients starting on Basic
+                  (₹10,000), Standard (₹18,000), or Growth (₹28,000) can upgrade to a higher tier
+                  within 60 days by paying only the balance difference.
                 </li>
                 <li>
                   <strong>Strict No-Refund Policy:</strong> All payments are non-refundable once
-                  development commences or the website/floor plan is created.
+                  development or drafting commences or the deliverable is created.
                 </li>
                 <li>
                   <strong>Third-Party Hosting &amp; Domains:</strong> Domain, hosting, SSL, and
@@ -1684,10 +1966,10 @@ export default function App() {
         <div className="container">
           <div className="section-header">
             <span className="section-tag">Customer Booking Portal</span>
-            <h2>Book Your Website or Architectural Floor Plan</h2>
+            <h2>Book Your Website or Vastu Floor Map</h2>
             <p>
-              Select your Website tier (₹10,000 to ₹40,000), Architectural Floor Plan, or Both—the
-              form options, delivery timeline, and total price update automatically.
+              Select your Website tier (₹10,000 to ₹40,000), Vastu-Compliant Floor Map (₹10/sq.ft),
+              or Both—the form options, delivery timeline, and total price update automatically.
             </p>
           </div>
 
@@ -1720,9 +2002,9 @@ export default function App() {
                   >
                     <option value="web">Website Development (₹10,000 – ₹40,000)</option>
                     <option value="floorplan">
-                      Architectural Floor Plan Design — ₹10 / sq.ft (7 Days)
+                      Vastu-Compliant Floor Map Design — ₹10 / sq.ft (7 Days)
                     </option>
-                    <option value="both">Both (Website Development + Floor Plan Design)</option>
+                    <option value="both">Both (Website Development + Vastu Floor Map)</option>
                   </select>
                 </div>
 
@@ -1810,6 +2092,23 @@ export default function App() {
                       </select>
                     </div>
                     <div className="form-group">
+                      <label htmlFor="vastuPreference">Vastu Compliance Preference *</label>
+                      <select
+                        id="vastuPreference"
+                        value={vastuPreference}
+                        onChange={e => setVastuPreference(e.target.value)}
+                      >
+                        {VASTU_OPTIONS.map(opt => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-group">
                       <label htmlFor="plotAreaSqft">
                         Total Building Area (in Sq.Ft @ ₹10/sq.ft) *
                       </label>
@@ -1824,31 +2123,29 @@ export default function App() {
                         required
                       />
                     </div>
-                  </div>
-
-                  <div className="form-row">
                     <div className="form-group">
-                      <label htmlFor="floorPlanScope">
-                        Plot Dimensions, Facing &amp; Number of Floors *
-                      </label>
-                      <input
-                        type="text"
-                        id="floorPlanScope"
-                        placeholder="e.g., 30x40 ft East-Facing, G+1 Floors, Patna"
-                        value={floorPlanScope}
-                        onChange={e => setFloorPlanScope(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label htmlFor="rateDisplay">Floor Plan Rate &amp; Delivery</label>
+                      <label htmlFor="rateDisplay">Floor Map Rate &amp; Delivery</label>
                       <input
                         type="text"
                         id="rateDisplay"
                         readOnly
-                        value="₹10 / sq.ft (7 Days Delivery)"
+                        value="₹10 / sq.ft • According to Vastu (7 Days)"
                       />
                     </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="floorPlanScope">
+                      Plot Dimensions, Road Facing &amp; Number of Floors *
+                    </label>
+                    <input
+                      type="text"
+                      id="floorPlanScope"
+                      placeholder="e.g., 30x40 ft East-Facing, G+1 Floors, Vastu 3BHK + Parking, Patna"
+                      value={floorPlanScope}
+                      onChange={e => setFloorPlanScope(e.target.value)}
+                      required
+                    />
                   </div>
                 </>
               )}
@@ -1946,6 +2243,12 @@ export default function App() {
                         within 1 year (visual adjustments only; no free feature additions),{' '}
                       </>
                     ) : null}
+                    {showFloorPlan ? (
+                      <>
+                        Vastu-compliant architectural floor maps are one-time deliverables with no
+                        ongoing updates,{' '}
+                      </>
+                    ) : null}
                     marketing/SEO services are excluded, payments are strictly non-refundable once
                     created, and third-party hosting/domain downtime (e.g., GoDaddy) is handled
                     directly with the hosting vendor.
@@ -1967,7 +2270,7 @@ export default function App() {
             <aside className="booking-sidebar">
               <div className="info-card">
                 <h4>Direct Contact</h4>
-                <p>Call or message us directly on WhatsApp to discuss which package fits best.</p>
+                <p>Call or message us directly on WhatsApp to discuss your website or Vastu floor map.</p>
                 <div className="contact-pills">
                   <a href="tel:+919399375483" className="pill-link">
                     <strong>Calling Number:</strong> +91 93993 75483
@@ -1987,9 +2290,9 @@ export default function App() {
                 <h4>Order Process</h4>
                 <ol className="steps-list">
                   <li><strong>Login:</strong> Enter your phone number &amp; verify via Email OTP.</li>
-                  <li><strong>Pick Package:</strong> Choose Basic, Standard, Growth, Pro, or Floor Plan.</li>
+                  <li><strong>Pick Package:</strong> Choose a Website tier, Vastu Floor Map, or Both.</li>
                   <li><strong>Pay Online:</strong> Complete payment via Direct UPI or Razorpay.</li>
-                  <li><strong>Fast Delivery:</strong> 3–7 days depending on selected tier.</li>
+                  <li><strong>Fast Delivery:</strong> 3–7 days depending on selected service.</li>
                 </ol>
               </div>
             </aside>
@@ -2004,8 +2307,8 @@ export default function App() {
             <span className="section-tag">Engineering Leadership</span>
             <h2>Meet the Specialists Behind Let’s Develop</h2>
             <p>
-              Qualified engineering expertise across custom web applications and architectural
-              building floor plans.
+              Qualified engineering expertise across custom web applications and Vastu-compliant
+              architectural building floor plans.
             </p>
           </div>
 
@@ -2050,14 +2353,14 @@ export default function App() {
               <div className="profile-body">
                 <p className="profile-summary">
                   B.Tech in Civil Engineering (RTU, Kota) with site inspection experience at Magadha
-                  Developers—specializing in residential and commercial building floor plans,
+                  Developers—specializing in Vastu-compliant residential and commercial floor maps,
                   structural feasibility, and building code compliance.
                 </p>
                 <div className="tags-cloud">
-                  <span>Residential Floor Plans</span>
+                  <span>Vastu Floor Maps</span>
+                  <span>Residential Layouts</span>
                   <span>Commercial Layouts</span>
                   <span>Structural Feasibility</span>
-                  <span>Building Code Compliance</span>
                 </div>
                 <div className="profile-footer">
                   <a href="mailto:shubhamsingh999101@gmail.com">shubhamsingh999101@gmail.com</a>
@@ -2079,9 +2382,9 @@ export default function App() {
               </span>
             </a>
             <p className="footer-desc">
-              Let’s Develop &mdash; Technology &amp; Architectural Design Solutions. Professional
-              business websites (₹10,000 – ₹40,000), web applications, and residential/commercial
-              floor plans (₹10/sq.ft).
+              Let’s Develop &mdash; Technology &amp; Vastu Architectural Design Solutions.
+              Professional business websites (₹10,000 – ₹40,000), web applications, and
+              Vastu-compliant residential/commercial floor maps (₹10/sq.ft).
             </p>
           </div>
 
@@ -2112,8 +2415,28 @@ export default function App() {
           <div>
             <h4>Quick Links</h4>
             <ul className="footer-links">
-              <li><a href="#services">Website Packages (₹10k – ₹40k)</a></li>
-              <li><a href="#services">Floor Plan Design (₹10/sq.ft)</a></li>
+              <li>
+                <a
+                  href="#website-development"
+                  onClick={e => {
+                    e.preventDefault();
+                    navigateToServiceTab('web');
+                  }}
+                >
+                  Website Development (₹10k – ₹40k)
+                </a>
+              </li>
+              <li>
+                <a
+                  href="#floor-maps"
+                  onClick={e => {
+                    e.preventDefault();
+                    navigateToServiceTab('floorplan');
+                  }}
+                >
+                  Vastu Floor Maps (₹10/sq.ft)
+                </a>
+              </li>
               <li><a href="#exclusions">Policies &amp; Terms</a></li>
               <li><a href="#booking">Book an Order</a></li>
             </ul>
@@ -2316,7 +2639,7 @@ export default function App() {
                 <p><strong>Website:</strong> {pendingBookingData.webDetails}</p>
               )}
               {pendingBookingData.floorPlanDetails && (
-                <p><strong>Floor Plan:</strong> {pendingBookingData.floorPlanDetails}</p>
+                <p><strong>Floor Map:</strong> {pendingBookingData.floorPlanDetails}</p>
               )}
               <p><strong>Expected Delivery:</strong> {pendingBookingData.expectedDeliveryDate}</p>
               <p style={{ marginTop: 8, fontSize: '1.05rem' }}>
@@ -2440,8 +2763,8 @@ export default function App() {
                 <p style={{ color: '#475569' }}>Loading your orders...</p>
               ) : orders.length === 0 ? (
                 <p style={{ color: '#475569' }}>
-                  No bookings found for your account yet. Select a Website package, Architectural
-                  Floor Plan Design, or Both to create your first order.
+                  No bookings found for your account yet. Select a Website package, Vastu Floor Map,
+                  or Both to create your first order.
                 </p>
               ) : (
                 orders.map(order => {
@@ -2471,7 +2794,7 @@ export default function App() {
                       )}
                       {order.floorPlanDetails && (
                         <p style={{ fontSize: '0.88rem', color: '#0d9488' }}>
-                          <strong>Floor Plan:</strong> {order.floorPlanDetails} @ ₹10/sq.ft (7 Days)
+                          <strong>Floor Map:</strong> {order.floorPlanDetails} @ ₹10/sq.ft (7 Days)
                         </p>
                       )}
                       {order.notes && (
@@ -2537,8 +2860,9 @@ export default function App() {
             </button>
             <h3>Update / Upgrade Order &mdash; {editingOrder.orderNumber}</h3>
             <p className="modal-sub">
-              Upgrade your website tier, modify website details, adjust floor plan area/dimensions,
-              or update start date. Your price and delivery date recalculate automatically.
+              Upgrade your website tier, modify website details, adjust Vastu floor map
+              area/dimensions, or update start date. Your price and delivery date recalculate
+              automatically.
             </p>
 
             <form onSubmit={handleSaveOrderUpdate}>
@@ -2553,9 +2877,9 @@ export default function App() {
                   >
                     <option value="web">Website Development (₹10,000 – ₹40,000)</option>
                     <option value="floorplan">
-                      Architectural Floor Plan Design — ₹10 / sq.ft (7 Days)
+                      Vastu-Compliant Floor Map Design — ₹10 / sq.ft (7 Days)
                     </option>
-                    <option value="both">Both (Website Development + Floor Plan Design)</option>
+                    <option value="both">Both (Website Development + Vastu Floor Map)</option>
                   </select>
                 </div>
 
@@ -2642,6 +2966,23 @@ export default function App() {
                       </select>
                     </div>
                     <div className="form-group">
+                      <label htmlFor="editVastuPreference">Vastu Compliance Preference *</label>
+                      <select
+                        id="editVastuPreference"
+                        value={editVastuPreference}
+                        onChange={e => setEditVastuPreference(e.target.value)}
+                      >
+                        {VASTU_OPTIONS.map(opt => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-group">
                       <label htmlFor="editPlotAreaSqft">
                         Updated Building Area (Sq.Ft @ ₹10/sq.ft) *
                       </label>
@@ -2655,20 +2996,19 @@ export default function App() {
                         required
                       />
                     </div>
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="editFloorPlanScope">
-                      Updated Plot Dimensions, Facing &amp; Number of Floors *
-                    </label>
-                    <input
-                      type="text"
-                      id="editFloorPlanScope"
-                      placeholder="e.g., 35x45 ft North-Facing, G+2 Floors, Patna"
-                      value={editFloorPlanScope}
-                      onChange={e => setEditFloorPlanScope(e.target.value)}
-                      required
-                    />
+                    <div className="form-group">
+                      <label htmlFor="editFloorPlanScope">
+                        Updated Plot Dimensions, Facing &amp; Floors *
+                      </label>
+                      <input
+                        type="text"
+                        id="editFloorPlanScope"
+                        placeholder="e.g., 35x45 ft North-Facing, G+2 Floors, Patna"
+                        value={editFloorPlanScope}
+                        onChange={e => setEditFloorPlanScope(e.target.value)}
+                        required
+                      />
+                    </div>
                   </div>
                 </>
               )}
