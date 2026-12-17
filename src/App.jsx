@@ -150,6 +150,6 @@ export default function App() {
 }
 /*
 git add .
-git commit -m "Add 4 website pricing tiers (10k to 40k)"
+git commit -m "theme updates"
 git push
 */
